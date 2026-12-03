@@ -929,18 +929,18 @@ function unzipEntries(buf){
 }
 
 /* ============================== DOCX export ============================== */
-/* Font sizes (half-points): body 14pt = 28, section 15pt = 30, title 22pt = 44 */
+/* Font sizes (half-points): body 11pt = 22, section 13pt = 26, title 18pt = 36 */
 function wRun(text, opts){
   opts = opts || {};
   var rpr = '<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Microsoft YaHei"/>' +
-    (opts.b ? "<w:b/>" : "") + '<w:sz w:val="' + (opts.sz || 28) + '"/><w:szCs w:val="' + (opts.sz || 28) + '"/>' +
+    (opts.b ? "<w:b/>" : "") + '<w:sz w:val="' + (opts.sz || 22) + '"/><w:szCs w:val="' + (opts.sz || 22) + '"/>' +
     (opts.color ? '<w:color w:val="' + opts.color + '"/>' : "") + "</w:rPr>";
   return "<w:r>" + rpr + '<w:t xml:space="preserve">' + xmlEsc(text) + "</w:t></w:r>";
 }
 function wPara(runs, opts){
   opts = opts || {};
   var ppr = "<w:pPr>" + (opts.align ? '<w:jc w:val="' + opts.align + '"/>' : "") +
-    '<w:spacing w:before="' + (opts.before || 0) + '" w:after="' + (opts.after || 60) + '"/>' + "</w:pPr>";
+    '<w:spacing w:before="' + (opts.before || 0) + '" w:after="' + (opts.after || 30) + '"/>' + "</w:pPr>";
   return "<w:p>" + ppr + runs + "</w:p>";
 }
 function wCell(content, opts){
@@ -957,7 +957,7 @@ function wTable(rows, widths){
     return '<w:' + s + ' w:val="single" w:sz="6" w:space="0" w:color="8CA3BC"/>';
   }).join("") + "</w:tblBorders>";
   return '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>' + borders +
-    '<w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:left w:w="110" w:type="dxa"/><w:right w:w="110" w:type="dxa"/></w:tblCellMar></w:tblPr>' +
+    '<w:tblCellMar><w:top w:w="20" w:type="dxa"/><w:bottom w:w="20" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr>' +
     "<w:tblGrid>" + grid + "</w:tblGrid>" + rows + "</w:tbl>";
 }
 function labelCell(text, w){ return wCell(wPara(wRun(text, { b:true, color:"10304F" })), { w:w, fill:"E8EFF6" }); }
@@ -1007,9 +1007,9 @@ async function buildDocxBlob(o){
       var fname = "photo" + images.length + "." + ext;
       var buf = new Uint8Array(await blob.arrayBuffer());
       var dim = await imgSize(blob);
-      var maxCx = 2000000; /* ~5.5 cm... in EMU: 2.2 inch */
+      var maxCx = 1080000; /* ~3 cm wide thumbnails (EMU: 914400 per inch) */
       var cx = maxCx, cy = Math.round(maxCx * (dim.h / dim.w));
-      if(cy > 2600000){ cy = 2600000; cx = Math.round(2600000 * (dim.w / dim.h)); }
+      if(cy > 1260000){ cy = 1260000; cx = Math.round(1260000 * (dim.w / dim.h)); }
       var rid = "rId" + (ridSeq++);
       images.push({ name:fname, bytes:buf });
       rels.push({ id:rid, target:"media/" + fname });
@@ -1019,11 +1019,11 @@ async function buildDocxBlob(o){
 
   var body = "";
   if(logoRid){
-    var lcx = 1500000, lcy = Math.round(1500000 * 257 / 327);
-    body += wPara("<w:r>" + drawingXml(logoRid, lcx, lcy, 1).replace("<w:drawing>", "<w:drawing>") + "</w:r>", { align:"center", after:40 });
+    var lcx = 1080000, lcy = Math.round(1080000 * 257 / 327); /* logo ~3 cm wide */
+    body += wPara("<w:r>" + drawingXml(logoRid, lcx, lcy, 1).replace("<w:drawing>", "<w:drawing>") + "</w:r>", { align:"center", after:30 });
   }
-  body += wPara(wRun("ZPTB " + L("西装定制单","Custom Suit Order Form"), { b:true, sz:44, color:"10304F" }), { align:"center", after:30 });
-  body += wPara(wRun(L("订单号","Order No.") + "：" + o.no + "    " + L("日期","Date") + "：" + o.date, { sz:26, color:"5C7189" }), { align:"center", after:160 });
+  body += wPara(wRun("ZPTB " + L("西装定制单","Custom Suit Order Form"), { b:true, sz:36, color:"10304F" }), { align:"center", after:20 });
+  body += wPara(wRun(L("订单号","Order No.") + "：" + o.no + "    " + L("日期","Date") + "：" + o.date, { sz:22, color:"5C7189" }), { align:"center", after:100 });
 
   /* customer info */
   var r = "";
@@ -1031,14 +1031,14 @@ async function buildDocxBlob(o){
   r += "<w:tr>" + labelCell(L("性别","Gender"), 2100) + valueCell(genderText(o), 2900) + labelCell(L("设计师","Designer"), 1600) + valueCell(o.designer, 2900) + "</w:tr>";
   r += "<w:tr>" + labelCell(L("定制内容","Items"), 2100) + wCell(wPara(wRun(itemsText(o))), { w:7400, span:3 }) + "</w:tr>";
   body += wTable(r, [2100, 2900, 1600, 2900]);
-  body += wPara("", { after:120 });
+  body += wPara("", { after:80 });
 
   /* measurements */
   var mr = "";
   GROUPS.forEach(function(g){
     var fields = MEAS.filter(function(f){ return f.g === g.id && !(f.femaleOnly && o.gender !== "female"); });
     if(!fields.length) return;
-    mr += "<w:tr>" + wCell(wPara(wRun(L(g.zh, g.en), { b:true, sz:30, color:"FFFFFF" })), { w:9500, span:4, fill:"10304F" }) + "</w:tr>";
+    mr += "<w:tr>" + wCell(wPara(wRun(L(g.zh, g.en), { b:true, sz:26, color:"FFFFFF" })), { w:9500, span:4, fill:"10304F" }) + "</w:tr>";
     for(var i = 0; i < fields.length; i += 2){
       var a = fields[i], b = fields[i+1];
       mr += "<w:tr>" + labelCell(L(a.zh, a.en), 2400) + valueCell(o.m[a.k] || "", 2350) +
@@ -1047,11 +1047,11 @@ async function buildDocxBlob(o){
   });
   if(o.bodyNote) mr += "<w:tr>" + labelCell(L("体型特点","Body Features"), 2400) + wCell(wPara(wRun(o.bodyNote)), { w:7100, span:3 }) + "</w:tr>";
   body += wTable(mr, [2400, 2350, 2400, 2350]);
-  body += wPara("", { after:120 });
+  body += wPara("", { after:80 });
 
   /* materials */
   var tr = "<w:tr>" + [L("种类","Kind"), L("编码","Code"), L("备注","Note")].map(function(h, i){
-    return wCell(wPara(wRun(h, { b:true, sz:30, color:"FFFFFF" })), { w:[2500, 2800, 4200][i], fill:"10304F" });
+    return wCell(wPara(wRun(h, { b:true, sz:26, color:"FFFFFF" })), { w:[2500, 2800, 4200][i], fill:"10304F" });
   }).join("") + "</w:tr>";
   o.mats.forEach(function(m){
     tr += "<w:tr>" + valueCell(m.kind, 2500) + valueCell(m.code, 2800) + valueCell(m.note, 4200) + "</w:tr>";
@@ -1063,21 +1063,21 @@ async function buildDocxBlob(o){
   o.mats.forEach(function(m){
     var runs = photoRuns[m.id];
     if(runs && runs.length){
-      body += wPara(wRun(m.kind + " " + L("照片","Photos") + "：", { b:true, color:"10304F" }), { before:180, after:60 });
-      body += "<w:p><w:pPr><w:spacing w:after=\"120\"/></w:pPr>" + runs.map(function(d){ return "<w:r>" + d + "</w:r>" + wRun("   "); }).join("") + "</w:p>";
+      body += wPara(wRun(m.kind + " " + L("照片","Photos") + "：", { b:true, color:"10304F" }), { before:120, after:40 });
+      body += "<w:p><w:pPr><w:spacing w:after=\"60\"/></w:pPr>" + runs.map(function(d){ return "<w:r>" + d + "</w:r>" + wRun("   "); }).join("") + "</w:p>";
     }
   });
-  body += wPara(wRun(L("客户签字","Customer Signature") + "：＿＿＿＿＿＿＿＿＿＿    " + L("设计师签字","Designer Signature") + "：＿＿＿＿＿＿＿＿＿＿", { sz:26, color:"5C7189" }), { before:300 });
+  body += wPara(wRun(L("客户签字","Customer Signature") + "：＿＿＿＿＿＿＿＿＿＿    " + L("设计师签字","Designer Signature") + "：＿＿＿＿＿＿＿＿＿＿", { sz:22, color:"5C7189" }), { before:120 });
 
   var doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
     "<w:body>" + body +
-    '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="650" w:right="650" w:bottom="650" w:left="650" w:header="360" w:footer="360"/></w:sectPr>' +
+    '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="567" w:right="567" w:bottom="567" w:left="567" w:header="300" w:footer="300"/></w:sectPr>' +
     "</w:body></w:document>";
   var styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
-    '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Microsoft YaHei"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:rPrDefault></w:docDefaults>' +
-    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:spacing w:line="340" w:lineRule="auto"/></w:pPr></w:style></w:styles>';
+    '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Microsoft YaHei"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults>' +
+    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:spacing w:line="240" w:lineRule="auto"/></w:pPr></w:style></w:styles>';
   var contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
     '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
