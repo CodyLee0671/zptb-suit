@@ -107,6 +107,14 @@
       .btn.danger:hover{ background:var(--red-bg); }
       .btn.ghost{ border-color:transparent; background:transparent; color:var(--blue); padding:6px 10px; }
       .btn.small{ min-height:2.3rem; padding:4px 13px; font-size:14px; border-radius:9px; }
+      /* ---------- in-page back button (top-left of content) ---------- */
+      .back-nav{ margin:0 0 16px; }
+      .page-back{ display:inline-flex; align-items:center; gap:7px; border:1px solid var(--line); background:var(--surface); color:var(--ink);
+        border-radius:10px; padding:8px 15px; font-size:14.5px; font-weight:600; cursor:pointer; min-height:2.6rem; box-shadow:var(--shadow);
+        transition:background .15s, border-color .15s; }
+      .page-back:hover{ background:var(--surface2); border-color:var(--blue); color:var(--blue); }
+      .page-back .pb-en{ color:var(--ink2); font-size:12.5px; font-weight:600; }
+      .page-back:hover .pb-en{ color:var(--blue); }
       .btn:disabled{ opacity:.5; cursor:not-allowed; }
       /* ---------- home ---------- */
       .home-hero{ text-align:center; padding:34px 8px 10px; }
@@ -710,6 +718,12 @@ function sheetHtml(o){
 
 function fab(html){ fabIn.innerHTML = html; document.getElementById("fabBar").style.display = html ? "" : "none"; }
 
+/* top-left in-page back button: goes to the previous level inside this site */
+function backBtnHtml(act, arg, zh, en){
+  return '<div class="back-nav no-print"><button type="button" class="page-back" data-act="' + act + '"' +
+    (arg ? ' data-arg="' + arg + '"' : "") + ">← " + zh + ' <span class="pb-en">' + en + "</span></button></div>";
+}
+
 function formatSyncTime(t){
   var d = new Date(t);
   if(isNaN(d.getTime())) return t ? t.toString() : "—";
@@ -745,7 +759,10 @@ function render(){
     fab("");
   }
   else if(view === "step1" || view === "step2" || view === "step3"){
-    html = stepsHtml(view);
+    if(view === "step1") html = backBtnHtml("home", "", "返回首页", "Back to Home");
+    else if(view === "step2") html = backBtnHtml("gostep", "step1", "返回客户信息", "Back to Customer Info");
+    else html = backBtnHtml("gostep", "step2", "返回量体数据", "Back to Measurements");
+    html += stepsHtml(view);
     if(view === "step1") html += infoSection(current);
     if(view === "step2") html += measSection(current);
     if(view === "step3") html += matsSection(current);
@@ -757,7 +774,7 @@ function render(){
     fab(back + next);
   }
   else if(view === "step4"){
-    html = stepsHtml("step4") + sheetHtml(current) +
+    html = backBtnHtml("gostep", "step3", "返回面料辅料", "Back to Materials") + stepsHtml("step4") + sheetHtml(current) +
       '<p class="no-print" style="color:var(--ink2);font-size:13.5px;margin-top:14px;">' + L("定制单已保存到本机历史订单。点「导出 Word 文档」下载 .docx，发给打版师打版，或打印出来使用。","The order is saved in Past Orders on this phone. Export the Word document (.docx) to send to the pattern maker, or print it out.") + "</p>";
     fab('<button type="button" class="btn back" data-act="gostep" data-arg="step3">← ' + L("回面料辅料","Back") + "</button>" +
         (hasPerm("export") ? '<button type="button" class="btn gold" data-act="export">' + L("导出 Word 文档","Export Word") + "</button>" : ""));
@@ -768,7 +785,7 @@ function render(){
       var q = searchQ.toLowerCase();
       return (o.name||"").toLowerCase().indexOf(q) >= 0 || (o.phone||"").indexOf(q) >= 0 || (o.no||"").toLowerCase().indexOf(q) >= 0;
     });
-    html = syncBarHtml() + '<div class="toolbar"><div class="search">' +
+    html = backBtnHtml("home", "", "返回首页", "Back to Home") + syncBarHtml() + '<div class="toolbar"><div class="search">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg>' +
       '<input id="searchInput" type="search" placeholder="' + L("按姓名、手机号、订单号搜","Search by name, phone or order no.") + '" value="' + esc(searchQ) + '" /></div>' +
       '<button type="button" class="btn navy" data-act="import">' + L("导入文档","Import Document") + "</button>" + "</div>";
@@ -788,7 +805,7 @@ function render(){
         '<button type="button" class="btn primary" data-act="start">' + L("开始定制衣服","Start Customizing") + "</button>");
   }
   else if(view === "detail"){
-    html = '<p style="margin:0 0 14px;"><button type="button" class="btn small ghost" data-act="history">← ' + L("返回历史订单","Back to Past Orders") + "</button></p>" +
+    html = backBtnHtml("history", "", "返回历史订单", "Back to Past Orders") +
       infoSection(current) + measSection(current) + matsSection(current);
     fab('<button type="button" class="btn back danger" data-act="delreq">' + L("申请删除","Request Deletion") + "</button>" +
         (hasPerm("export") ? '<button type="button" class="btn" data-act="export">' + L("导出 Word","Export Word") + "</button>" : "") +
