@@ -319,7 +319,7 @@
     <div class="warn">
       <div class="warn-in">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        <span>数据先存在本机；填完后点「一键上传服务器」，别人才能看到。<br />Data is saved on this device first. After entering data, tap “Upload to Server” so others can see it.</span>
+        <span>数据先存在本机，联网时会自动同步到服务器，所有人都能在历史订单里看到；没网时等联网后打开页面会自动同步，也可以点「一键上传服务器」立即同步。<br />Data is saved on this device first and syncs to the server automatically when online, so everyone can see it in Past Orders. If you were offline, it syncs when you reopen the page online — or tap “Upload to Server” to sync right away.</span>
       </div>
     </div>
 
@@ -760,7 +760,7 @@ function render(){
         '<button type="button" class="home-card" data-act="start"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>' +
           '<span class="t">' + L("开始定制衣服","Start Customizing") + '</span><span class="d">' + L("填客户信息、量体数据，选面料辅料，生成定制单。","Enter customer details and measurements, choose fabric and accessories, and create the order form.") + '</span><span class="go">' + L("开始","Start") + " →</span></button>" +
         '<button type="button" class="home-card" data-act="history"><span class="ic gold"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><polyline points="3 4 3 9 8 9"/><path d="M12 7v5l3.5 2"/></svg></span>' +
-          '<span class="t">' + L("查看历史订单","View Past Orders") + '</span><span class="d">' + L("查看本机做过的订单，或导入别的手机导出的 Word 文档。","View orders made on this phone, or import a Word document exported from another phone.") + '</span><span class="go">' + L("查看","View") + " →</span></button>" +
+          '<span class="t">' + L("查看历史订单","View Past Orders") + '</span><span class="d">' + L("联网后订单自动同步，所有人的历史订单都会汇到这里，在任何设备上都能查看。","Orders sync automatically when online — everyone's past orders are collected here and can be viewed on any device.") + '</span><span class="go">' + L("查看","View") + " →</span></button>" +
       "</div>";
     if(state.draft && (state.draft.name || state.draft.designer)){
       html += '<div class="draft-note"><span class="sp">' + L("有一张没做完的定制单","An unfinished order is saved") + "（" + esc(state.draft.no) + (state.draft.name ? " · " + esc(state.draft.name) : "") + "），" + L("点「开始定制衣服」接着填。","tap “Start Customizing” to continue.") + '</span>' +
@@ -785,7 +785,7 @@ function render(){
   }
   else if(view === "step4"){
     html = backBtnHtml("gostep", "step3", "返回面料辅料", "Back to Materials") + stepsHtml("step4") + sheetHtml(current) +
-      '<p class="no-print" style="color:var(--ink2);font-size:13.5px;margin-top:20px;line-height:1.8;">' + L("定制单已保存到本机历史订单。点「导出 Word 文档」下载 .docx，发给打版师打版，或打印出来使用。","The order is saved in Past Orders on this phone. Export the Word document (.docx) to send to the pattern maker, or print it out.") + "</p>";
+      '<p class="no-print" style="color:var(--ink2);font-size:13.5px;margin-top:20px;line-height:1.8;">' + L("定制单已保存到历史订单，联网后会自动同步到所有人的历史订单里。点「导出 Word 文档」下载 .docx，发给打版师打版，或打印出来使用。","The order is saved in Past Orders and will sync automatically to everyone's Past Orders when online. Export the Word document (.docx) to send to the pattern maker, or print it out.") + "</p>";
     fab('<button type="button" class="btn back" data-act="gostep" data-arg="step3">← ' + L("回面料辅料","Back") + "</button>" +
         (hasPerm("export") ? '<button type="button" class="btn gold" data-act="export">' + L("导出 Word 文档","Export Word") + "</button>" : ""));
   }
@@ -800,7 +800,7 @@ function render(){
       '<input id="searchInput" type="search" placeholder="' + L("按姓名、手机号、订单号搜","Search by name, phone or order no.") + '" value="' + esc(searchQ) + '" /></div>' +
       '<button type="button" class="btn navy" data-act="import">' + L("导入文档","Import Document") + "</button>" + "</div>";
     if(!state.orders.length){
-      html += '<div class="empty"><p><b>' + L("还没有历史订单","No past orders yet") + '</b></p><p>' + L("做完的订单会保存在这里；也可以点上面的「导入文档」，把别的手机导出的 Word 定制单导进来。","Finished orders are saved here. Or tap “Import Document” above to bring in a Word order form exported from another phone.") + "</p></div>";
+      html += '<div class="empty"><p><b>' + L("还没有历史订单","No past orders yet") + '</b></p><p>' + L("做完的订单会保存在这里，联网后自动同步到所有人的历史订单里；也可以点上面的「导入文档」，把 Word 定制单导进来。","Finished orders are saved here and sync automatically to everyone's Past Orders when online. Or tap “Import Document” above to bring in a Word order form.") + "</p></div>";
     } else if(!list.length){
       html += '<div class="empty"><p>' + L("没有找到符合的订单","No matching orders") + "</p></div>";
     } else {
@@ -936,7 +936,7 @@ document.addEventListener("click", function(e){
     }
   }
   else if(act === "start"){ startNew(); }
-  else if(act === "history"){ goto("history"); }
+  else if(act === "history"){ goto("history"); if(!syncing && getToken()) doSync(); }
   else if(act === "discard"){
     openConfirm(L("放弃这张单？","Discard this order?"), L("这张没做完的定制单会被删掉，不能恢复。","This unfinished order will be deleted and cannot be recovered."), L("放弃","Discard"), function(){
       if(state.draft){ state.draft.mats.forEach(function(m){ (m.photos||[]).forEach(idbDel); }); }
@@ -1542,7 +1542,7 @@ function initAuth(){
 /* ============================== init ============================== */
 app.innerHTML = '<p style="text-align:center;color:var(--ink2);padding:48px 0;">' + L("正在加载…","Loading…") + "</p>";
 fab("");
-initAuth().then(function(){ render(); });
+initAuth().then(function(){ render(); if(getToken() && !syncing) doSync(); });
 </script>
 </body>
 </html>
