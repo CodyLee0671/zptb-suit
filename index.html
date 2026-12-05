@@ -147,6 +147,8 @@
       .sync-bar .sync-user{ color:#a9c6de; font-weight:600; font-size:13.5px; }
       .sync-bar .sync-meta{ color:#c7d9ea; font-size:13.5px; margin-top:5px; line-height:1.7; }
       .sync-bar .sync-btn{ flex:none; font-size:16px; padding:14px 28px; border-radius:12px; }
+      .sync-bar .sync-btn:disabled{ background:#8b9bb0; border-color:#8b9bb0; color:#eef2f6; box-shadow:none; opacity:1; cursor:not-allowed; }
+      .sync-bar .sync-btn:disabled:hover{ background:#8b9bb0; border-color:#8b9bb0; }
       @media (max-width:480px){ .sync-bar .sync-btn{ width:100%; } }
       /* ---------- steps ---------- */
       .steps{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:11px; margin-bottom:34px; }
@@ -742,10 +744,13 @@ function formatSyncTime(t){
 }
 function syncBarHtml(){
   var n = Object.keys(state.dirty || {}).length;
+  var hasPending = n > 0;
+  var isDisabled = syncing || !hasPending;
+  var btnCls = (!isDisabled && hasPending) ? "btn gold sync-btn" : "btn sync-btn";
   return '<div class="sync-bar"><div class="sync-info"><div class="sync-t">' + L("云端同步","Cloud Sync") +
     (ME && ME.username ? ' <span class="sync-user">' + esc(ME.username) + "</span>" : "") + '</div>' +
     '<div class="sync-meta">' + L("待上传","Pending") + " " + n + " " + L("条","order(s)") + " · " + L("上次同步","Last sync") + "：" + esc(state.lastSync ? formatSyncTime(state.lastSync) : "—") + "</div></div>" +
-    '<button type="button" class="btn gold sync-btn" data-act="sync"' + (syncing ? " disabled" : "") + ">" +
+    '<button type="button" class="' + btnCls + '" data-act="sync"' + (isDisabled ? " disabled" : "") + ">" +
     (syncing ? L("同步中…","Syncing…") : L("一键上传服务器","Upload to Server")) + "</button></div>";
 }
 
