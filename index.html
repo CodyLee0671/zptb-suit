@@ -53,23 +53,46 @@
       .topbar h1{ margin:0; min-width:0; line-height:1.2; }
       .topbar h1 .t-zh{ display:block; font-size:16px; font-weight:700; letter-spacing:.01em; line-height:1.25; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
       .topbar h1 .t-en{ display:block; font-size:10px; font-weight:500; color:rgba(255,255,255,.72); letter-spacing:.03em; line-height:1.3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-      /* right-side controls: one row of compact 36px pills, 8px apart */
+      /* right-side controls: bell + hub pill only. The account name and the
+         logout button live on the Workbench alone, not on the sub-sites. */
       .top-actions{ flex:none; display:flex; align-items:center; gap:8px; }
-      .hub-btn,.user-pill,.logout-btn{ height:36px; min-height:36px; border-radius:999px; font-size:12.5px; white-space:nowrap;
-        display:inline-flex; align-items:center; justify-content:center; }
-      .hub-btn{ gap:2px; border:1px solid rgba(255,255,255,.4); background:rgba(255,255,255,.06); color:#fff; text-decoration:none;
+      .hub-btn{ height:36px; min-height:36px; border-radius:999px; font-size:12.5px; white-space:nowrap;
+        display:inline-flex; align-items:center; justify-content:center;
+        gap:2px; border:1px solid rgba(255,255,255,.4); background:rgba(255,255,255,.06); color:#fff; text-decoration:none;
         font-weight:600; padding:0 11px; transition:background .15s; }
       .hub-btn:hover{ background:rgba(255,255,255,.14); }
       .hub-btn .hub-chev{ font-size:15px; line-height:1; opacity:.85; margin-right:1px; }
       .hub-btn .hub-en{ font-weight:500; opacity:.75; margin-left:3px; }
-      .user-pill{ gap:6px; border:1px solid rgba(255,255,255,.4); background:rgba(255,255,255,.06); color:#fff; font-weight:600; padding:0 11px 0 5px; max-width:132px; }
-      .user-pill .up-avatar{ flex:none; width:26px; height:26px; border-radius:50%; background:var(--yellow); color:#22303d;
-        display:inline-flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; text-transform:uppercase; }
-      .user-pill b{ font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-      .logout-btn{ gap:4px; border:1px solid rgba(255,255,255,.4); background:transparent; color:#fff;
-        font-weight:600; padding:0 11px; cursor:pointer; font-family:inherit; transition:background .15s; }
-      .logout-btn:hover{ background:rgba(255,255,255,.14); }
-      .logout-btn .lo-en{ font-weight:500; opacity:.75; }
+      .bell-btn{ position:relative; flex:none; width:36px; height:36px; min-height:36px; border-radius:50%;
+        border:1px solid rgba(255,255,255,.4); background:rgba(255,255,255,.06); color:#fff;
+        display:inline-flex; align-items:center; justify-content:center; cursor:pointer; padding:0; transition:background .15s; }
+      .bell-btn:hover{ background:rgba(255,255,255,.14); }
+      .bell-btn svg{ width:18px; height:18px; }
+      .bell-badge{ position:absolute; top:-5px; right:-5px; min-width:17px; height:17px; padding:0 4px; border-radius:999px;
+        background:#e5484d; color:#fff; font-size:10.5px; font-weight:700; line-height:17px; text-align:center;
+        box-shadow:0 0 0 2px var(--navy); }
+      /* notification panel: hugs the right edge, never wider than the screen */
+      .notif-panel{ position:fixed; top:66px; right:12px; z-index:60; width:min(360px, calc(100vw - 24px));
+        max-height:min(70vh, 560px); overflow-y:auto; background:var(--surface); color:var(--ink);
+        border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow-lg); }
+      .np-head{ position:sticky; top:0; background:var(--surface); display:flex; align-items:center; justify-content:space-between;
+        gap:10px; padding:12px 14px; border-bottom:1px solid var(--line); }
+      .np-title{ font-size:15px; font-weight:700; }
+      .np-all{ border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:8px;
+        padding:6px 10px; font-size:12.5px; cursor:pointer; white-space:nowrap; font-family:inherit; }
+      .np-all:hover{ background:var(--surface2); }
+      .np-empty{ padding:22px 14px; text-align:center; color:var(--ink2); font-size:13.5px; }
+      .np-item{ display:flex; gap:9px; width:100%; text-align:left; background:none; border:0; border-bottom:1px solid var(--line);
+        padding:11px 14px; cursor:pointer; color:var(--ink); font-family:inherit; }
+      .np-item:last-child{ border-bottom:0; }
+      .np-item:hover{ background:var(--surface2); }
+      .np-dot{ flex:none; width:8px; height:8px; border-radius:50%; margin-top:8px; background:transparent; }
+      .np-item.unread .np-dot{ background:var(--blue); }
+      .np-main{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:1px; }
+      .np-t{ font-size:14px; font-weight:600; line-height:1.45; overflow-wrap:anywhere; }
+      .np-item:not(.unread) .np-t{ font-weight:500; color:var(--ink2); }
+      .np-b{ font-size:13px; color:var(--ink2); line-height:1.5; overflow-wrap:anywhere; }
+      .np-time{ font-size:11.5px; color:var(--ink2); opacity:.8; }
 
       @media (max-width:480px){
         /* the logo already carries the ZPTB name: drop the repeated text prefix so the site name fits */
@@ -80,8 +103,7 @@
         .topbar-in{ padding:10px 12px; gap:8px; }
         .brand{ gap:8px; }
         .topbar h1 .t-zh{ font-size:15px; }
-        .hub-btn,.logout-btn{ font-size:12px; padding-left:9px; padding-right:9px; }
-        .user-pill{ font-size:12px; padding-left:4px; padding-right:9px; }
+        .hub-btn{ font-size:12px; padding-left:9px; padding-right:9px; }
       }
       /* ---------- warning ---------- */
       .warn{ background:var(--warn-bg); color:var(--warn-ink); border-bottom:1px solid var(--warn-line); }
@@ -314,7 +336,7 @@
         #toast{ transition:none; }
       }
       @media print{
-        header.topbar, .warn, .fab-bar, .steps, .no-print{ display:none !important; }
+        header.topbar, .notif-panel, .warn, .fab-bar, .steps, .no-print{ display:none !important; }
         body{ background:#fff; }
         main{ padding:0; max-width:none; }
         .sheet{ box-shadow:none; border:0; border-radius:0; padding:6px; }
@@ -329,12 +351,16 @@
           <h1><span class="t-zh"><span class="t-pre">ZPTB </span>西装定制</span><span class="t-en">Custom Tailoring</span></h1>
         </div>
         <div class="top-actions">
+          <button type="button" class="bell-btn hidden" id="bellBtn" aria-label="通知 Notifications">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+            <span class="bell-badge hidden" id="bellBadge"></span>
+          </button>
           <a class="hub-btn" href="https://zptb-hub.1316668677.workers.dev/" aria-label="返回工作台 Back to Workbench"><span class="hub-chev" aria-hidden="true">‹</span>工作台<span class="hub-en">Hub</span></a>
-          <span class="user-pill" title="登录账号 Logged in"><span class="up-avatar" id="hdr-avatar" aria-hidden="true">?</span><b id="hdr-user">…</b></span>
-          <button type="button" class="logout-btn" id="logoutBtn">退出<span class="lo-en">Log out</span></button>
         </div>
       </div>
     </header>
+
+    <div class="notif-panel hidden" id="notifPanel" role="dialog" aria-label="通知 Notifications"></div>
 
     <div class="warn">
       <div class="warn-in">
@@ -810,12 +836,6 @@ function syncBarHtml(){
 }
 
 function render(){
-  /* header account pill: name only, with an initial-letter avatar */
-  var hu = document.getElementById("hdr-user");
-  var uname = (ME && ME.username) ? ME.username : "";
-  if(hu) hu.textContent = uname || "…";
-  var ha = document.getElementById("hdr-avatar");
-  if(ha) ha.textContent = uname ? uname.charAt(0) : "?";
   /* a sync can remove the order that is open right now (an admin-approved
      deletion arriving in a pull, or an admin clear): fall back to the order
      list instead of rendering a null order — building the form/sheet from
@@ -979,31 +999,115 @@ var brandEl = document.getElementById("brandHome");
 brandEl.addEventListener("click", function(){ goto("home"); });
 brandEl.addEventListener("keydown", function(e){ if(e.key === "Enter" || e.key === " "){ e.preventDefault(); goto("home"); } });
 
-/* logout, same as the bulk-orders site: drop the session and wipe this
-   device's cached business data, so on a shared phone the next person
-   starts at the Workbench login and never sees the previous user's orders.
-   Orders still waiting to upload would be lost with the cache, so warn
-   first when there are any. */
-function doLogout(){
-  var finish = function(){
-    try{ localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(ME_KEY); }catch(e){}
-    ME = null;
-    state.orders = []; state.draft = null; state.dirty = {}; state.uploadedPhotos = {};
-    state.lastSync = ""; state.clearEpoch = 0; state.owner = "";
-    current = null; currentIsDraft = false;
-    save();
-    idbClear();
-    location.replace(HUB_URL);
-  };
-  var n = Object.keys(state.dirty || {}).length + (state.draft ? 1 : 0);
-  if(n > 0){
-    openConfirm(L("退出登录？","Log out?"),
-      L("还有 " + n + " 条订单没上传服务器，退出会清掉本机缓存，这些订单会丢失。先点「一键上传服务器」再退出最稳妥。确定要退出吗？",
-        n + " order(s) have not been uploaded yet. Logging out clears this device's cache and they will be lost. Upload first, then log out. Log out anyway?"),
-      L("还是退出","Log out anyway"), finish);
-  } else finish();
+/* ============================== notifications ==============================
+   The account name and logout live only on the Workbench; this header
+   carries just the bell, behaving exactly like the Workbench one: fetched
+   once when the page opens with this site's login token, the badge shows
+   the unread count, the panel hugs the right edge, “mark all read” clears
+   everything, and tapping one item marks it read and follows its link
+   (approval-type items without a link open the Workbench). No token, no
+   bell. */
+var notifItems = [];
+var notifOpen = false;
+
+function fmtNotifTime(ts){
+  if(!ts) return "";
+  var s = String(ts).trim();
+  var d = /^\d+$/.test(s) ? new Date(Number(s)) : new Date(ts);
+  if(isNaN(d.getTime())) return "";
+  function p(n){ return (n < 10 ? "0" : "") + n; }
+  return (d.getMonth() + 1) + "/" + d.getDate() + " " + p(d.getHours()) + ":" + p(d.getMinutes());
 }
-document.getElementById("logoutBtn").addEventListener("click", doLogout);
+function unreadCount(){
+  var n = 0;
+  for(var i = 0; i < notifItems.length; i++) if(!notifItems[i].read_at) n++;
+  return n;
+}
+function updateBell(serverUnread){
+  var btn = document.getElementById("bellBtn");
+  var badge = document.getElementById("bellBadge");
+  if(!btn || !badge) return;
+  if(!getToken()){ btn.classList.add("hidden"); badge.classList.add("hidden"); return; }
+  btn.classList.remove("hidden");
+  var n = (typeof serverUnread === "number") ? serverUnread : unreadCount();
+  if(n > 0){ badge.textContent = n > 99 ? "99+" : String(n); badge.classList.remove("hidden"); }
+  else badge.classList.add("hidden");
+}
+function fetchNotifs(){
+  if(!getToken()){ updateBell(0); return; }
+  updateBell();
+  apiFetch("/api/notifications?limit=50").then(function(r){
+    if(!r.ok) return;
+    return r.json().then(function(d){
+      notifItems = (d && d.notifications) || [];
+      updateBell((d && typeof d.unread_count === "number") ? d.unread_count : undefined);
+      if(notifOpen) renderNotifPanel();
+    });
+  }).catch(function(){});
+}
+function renderNotifPanel(){
+  var p = document.getElementById("notifPanel");
+  if(!p) return;
+  var html = '<div class="np-head"><span class="np-title">' + L("通知","Notifications") + "</span>" +
+    '<button type="button" class="np-all" id="npMarkAll">' + L("全部标为已读","Mark all read") + "</button></div>";
+  if(!notifItems.length){
+    html += '<div class="np-empty">' + L("暂无通知","No notifications yet") + "</div>";
+  } else {
+    html += notifItems.map(function(n){
+      return '<button type="button" class="np-item' + (n.read_at ? "" : " unread") + '" data-nid="' + esc(String(n.id)) + '">' +
+        '<span class="np-dot" aria-hidden="true"></span>' +
+        '<span class="np-main"><span class="np-t">' + esc(n.title || "") + "</span>" +
+        (n.body ? '<span class="np-b">' + esc(n.body) + "</span>" : "") +
+        '<span class="np-time">' + esc(fmtNotifTime(n.created_at)) + "</span></span></button>";
+    }).join("");
+  }
+  p.innerHTML = html;
+  var all = document.getElementById("npMarkAll");
+  if(all) all.addEventListener("click", markAllNotifsRead);
+  var items = p.querySelectorAll(".np-item");
+  Array.prototype.forEach.call(items, function(el){
+    el.addEventListener("click", function(){ onNotifTap(el.getAttribute("data-nid")); });
+  });
+}
+function markAllNotifsRead(){
+  var now = new Date().toISOString();
+  notifItems.forEach(function(n){ if(!n.read_at) n.read_at = now; });
+  updateBell(0);
+  renderNotifPanel();
+  apiFetch("/api/notifications/read", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ all:true }) }).catch(function(){});
+}
+function onNotifTap(id){
+  var n = null;
+  for(var i = 0; i < notifItems.length; i++) if(String(notifItems[i].id) === String(id)){ n = notifItems[i]; break; }
+  if(!n) return;
+  var wasUnread = !n.read_at;
+  if(wasUnread) n.read_at = new Date().toISOString();
+  updateBell();
+  renderNotifPanel();
+  var go = function(){
+    if(n.link){ location.href = n.link; }
+    else if(/delete|approv|request/i.test(n.type || "")){ location.href = HUB_URL; }
+  };
+  if(!wasUnread){ go(); return; }
+  /* mark read first, but never let a slow network hold the tap hostage */
+  var done = false;
+  var finish = function(){ if(!done){ done = true; go(); } };
+  apiFetch("/api/notifications/read", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ ids:[n.id] }) }).then(finish).catch(finish);
+  setTimeout(finish, 1200);
+}
+function toggleNotifPanel(force){
+  notifOpen = (typeof force === "boolean") ? force : !notifOpen;
+  var p = document.getElementById("notifPanel");
+  if(p) p.classList.toggle("hidden", !notifOpen);
+  if(notifOpen){ renderNotifPanel(); fetchNotifs(); }
+}
+document.getElementById("bellBtn").addEventListener("click", function(e){ e.stopPropagation(); toggleNotifPanel(); });
+document.addEventListener("click", function(e){
+  if(!notifOpen) return;
+  var p = document.getElementById("notifPanel");
+  if(p && !p.contains(e.target)) toggleNotifPanel(false);
+});
+document.addEventListener("keydown", function(e){ if(e.key === "Escape" && notifOpen) toggleNotifPanel(false); });
 
 app.addEventListener("input", function(e){
   var t = e.target;
@@ -1761,7 +1865,7 @@ function initAuth(){
 /* ============================== init ============================== */
 app.innerHTML = '<p style="text-align:center;color:var(--ink2);padding:48px 0;">' + L("正在加载…","Loading…") + "</p>";
 fab("");
-initAuth().then(function(){ render(); if(getToken() && !syncing) doSync(); });
+initAuth().then(function(){ render(); fetchNotifs(); if(getToken() && !syncing) doSync(); });
 </script>
 </body>
 </html>
