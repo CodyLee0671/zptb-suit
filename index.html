@@ -146,10 +146,11 @@
       .sync-bar .sync-t{ font-size:16.5px; font-weight:800; letter-spacing:.02em; }
       .sync-bar .sync-user{ color:#a9c6de; font-weight:600; font-size:13.5px; }
       .sync-bar .sync-meta{ color:#c7d9ea; font-size:13.5px; margin-top:5px; line-height:1.7; }
+      .sync-bar .sync-actions{ flex:none; display:flex; gap:10px; flex-wrap:wrap; }
       .sync-bar .sync-btn{ flex:none; font-size:16px; padding:14px 28px; border-radius:12px; }
       .sync-bar .sync-btn:disabled{ background:#8b9bb0; border-color:#8b9bb0; color:#eef2f6; box-shadow:none; opacity:1; cursor:not-allowed; }
       .sync-bar .sync-btn:disabled:hover{ background:#8b9bb0; border-color:#8b9bb0; }
-      @media (max-width:480px){ .sync-bar .sync-btn{ width:100%; } }
+      @media (max-width:480px){ .sync-bar .sync-actions{ width:100%; } .sync-bar .sync-btn{ flex:1; } }
       /* ---------- steps ---------- */
       .steps{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:11px; margin-bottom:34px; }
       @media (min-width:720px){ .steps{ grid-template-columns:repeat(4,minmax(0,1fr)); } }
@@ -419,6 +420,7 @@ var state = loadState();
 if(!state.dirty) state.dirty = {};
 if(!state.uploadedPhotos) state.uploadedPhotos = {};
 if(state.lastSync === undefined || state.lastSync === null) state.lastSync = "";
+if(!state.deviceId) state.deviceId = Math.random().toString(36).slice(2, 6).toUpperCase();
 
 /* ============================== cloud (shared API) ============================== */
 var API_BASE = "https://zptb-api.1316668677.workers.dev";
@@ -440,20 +442,32 @@ function apiFetch(path, opts){
   var t = getToken();
   if(t) headers["Authorization"] = "Bearer " + t;
   opts.headers = headers;
-  return fetch(API_BASE + path, opts).then(function(r){
+  /* 30s timeout: a hung request on a slow network must fail, not spin forever */
+  var ctl = null, timer = null;
+  if(typeof AbortController !== "undefined" && !opts.signal){
+    ctl = new AbortController();
+    opts.signal = ctl.signal;
+    timer = setTimeout(function(){ try{ ctl.abort(); }catch(e){} }, 30000);
+  }
+  var req = fetch(API_BASE + path, opts);
+  if(timer) req = req.then(function(r){ clearTimeout(timer); return r; }, function(e){ clearTimeout(timer); throw e; });
+  return req.then(function(r){
     if(r.status === 401){ try{ localStorage.removeItem(TOKEN_KEY); }catch(e){} redirectToHub(); }
     return r;
   });
 }
 function hasPerm(action){
-  if(!ME) return true;
+  if(!ME) return true;               /* offline / not loaded yet: keep access */
   if(ME.role === "admin") return true;
   var p = ME.permissions || {};
   var s = p.suit;
   if(s && typeof s === "object" && (action in s)) return !!s[action];
   if(("suit." + action) in p) return !!p["suit." + action];
   if(("suit_" + action) in p) return !!p["suit_" + action];
-  return true;
+  /* a suit permission record exists but does not mention this action:
+     fail closed instead of silently allowing everything */
+  if(s && typeof s === "object" && Object.keys(s).length) return false;
+  return true;                       /* no suit record at all (legacy account): keep access */
 }
 function loadState(){
   try{
@@ -516,8 +530,12 @@ function getPhotoBlob(pid){
 }
 function uploadPhoto(pid){
   if(state.uploadedPhotos[pid]) return Promise.resolve(true);
-  return idbGet(pid).then(function(blob){
-    if(!blob){ state.uploadedPhotos[pid] = 1; return true; }
+  /* getPhotoBlob falls back to the server copy, so a photo that only exists
+     remotely still counts; a photo found nowhere returns false so the caller
+     keeps the order pending and retries on the next sync — never mark a
+     missing photo as uploaded, that silently lost photos before */
+  return getPhotoBlob(pid).then(function(blob){
+    if(!blob) return false;
     return apiFetch("/api/photos", { method:"POST", headers:{ "X-Photo-Site":"suit", "X-Photo-Id":pid, "Content-Type": blob.type || "image/jpeg" }, body: blob })
       .then(function(r){ if(r.ok){ state.uploadedPhotos[pid] = 1; return true; } return false; })
       .catch(function(){ return false; });
@@ -539,7 +557,9 @@ function genNo(){
   var d = new Date(); function p(n){ return (n<10?"0":"")+n; }
   var key = "" + d.getFullYear() + p(d.getMonth()+1) + p(d.getDate());
   var n = (state.seq[key] || 0) + 1; state.seq[key] = n;
-  return "ZPTB-" + key + "-" + (n < 100 ? (n < 10 ? "00" : "0") : "") + n;
+  /* per-device suffix: the daily sequence is per phone, so without it two
+     phones hand out the same order number on the same day */
+  return "ZPTB-" + key + "-" + (n < 100 ? (n < 10 ? "00" : "0") : "") + n + "-" + state.deviceId;
 }
 function defaultMats(){
   return DEFAULT_KINDS.map(function(kd){ return { id:uid(), kind:kd, code:"", note:"", photos:[] }; });
@@ -583,6 +603,11 @@ function persistCurrent(){
 }
 function completeOrder(){
   if(!current) return;
+  if(!current.name || !current.name.trim()){
+    toast(L("请先填客户姓名","Please enter the customer name first"));
+    goto("step1");
+    return;
+  }
   if(currentIsDraft){
     state.orders.unshift(current);
     state.draft = null;
@@ -592,6 +617,9 @@ function completeOrder(){
   state.dirty[current.id] = 1;
   save();
   goto("step4");
+  /* sync right away so the finished order reaches everyone's history
+     without waiting for a manual upload tap */
+  if(getToken() && !syncing) doSync();
 }
 /* ============================== rendering ============================== */
 var app = document.getElementById("app");
@@ -750,8 +778,13 @@ function syncBarHtml(){
   return '<div class="sync-bar"><div class="sync-info"><div class="sync-t">' + L("云端同步","Cloud Sync") +
     (ME && ME.username ? ' <span class="sync-user">' + esc(ME.username) + "</span>" : "") + '</div>' +
     '<div class="sync-meta">' + L("待上传","Pending") + " " + n + " " + L("条","order(s)") + " · " + L("上次同步","Last sync") + "：" + esc(state.lastSync ? formatSyncTime(state.lastSync) : "—") + "</div></div>" +
+    '<div class="sync-actions">' +
     '<button type="button" class="' + btnCls + '" data-act="sync"' + (isDisabled ? " disabled" : "") + ">" +
-    (syncing ? L("同步中…","Syncing…") : L("一键上传服务器","Upload to Server")) + "</button></div>";
+    (syncing ? L("同步中…","Syncing…") : L("一键上传服务器","Upload to Server")) + "</button>" +
+    /* pull must stay reachable when there is nothing to upload: other
+       people's new orders and admin clears only arrive via a pull */
+    '<button type="button" class="btn sync-btn" data-act="sync"' + (syncing ? " disabled" : "") + ">" +
+    (syncing ? L("同步中…","Syncing…") : L("刷新拉取","Refresh")) + "</button></div></div>";
 }
 
 function render(){
@@ -912,7 +945,12 @@ app.addEventListener("input", function(e){
   var t = e.target;
   if(!current) return;
   if(t.hasAttribute("data-bind")){ current[t.getAttribute("data-bind")] = t.value; persistCurrent(); }
-  else if(t.hasAttribute("data-m")){ current.m[t.getAttribute("data-m")] = t.value; persistCurrent(); }
+  else if(t.hasAttribute("data-m")){
+    var mv = t.value;
+    if(mv !== "" && isNaN(parseFloat(mv))) mv = "";
+    else if(mv !== "" && parseFloat(mv) < 0){ mv = ""; t.value = ""; toast(L("量体数据不能是负数","Measurements cannot be negative")); }
+    current.m[t.getAttribute("data-m")] = mv; persistCurrent();
+  }
   else if(t.hasAttribute("data-mat")){ var mt = current.mats[+t.getAttribute("data-mat")]; if(mt){ mt[t.getAttribute("data-f")] = t.value; persistCurrent(); } }
 });
 app.addEventListener("change", function(e){
@@ -1387,23 +1425,68 @@ async function importDocxFile(file){
 document.getElementById("importInput").addEventListener("change", function(){
   var files = Array.prototype.slice.call(this.files); this.value = "";
   if(!files.length) return;
-  var ok = 0, skip = 0;
+  var ok = 0, skip = 0, dup = 0;
   var chain = Promise.resolve();
   files.forEach(function(f){
     chain = chain.then(function(){
       return importDocxFile(f).then(function(o){
-        if(o){ state.orders.unshift(o); state.dirty[o.id] = 1; ok++; } else skip++;
+        if(!o){ skip++; return; }
+        /* dedup by order number: importing the same Word file twice (or a
+           file whose order is already here) must not create a second copy */
+        var isDup = !!o.no && state.orders.some(function(x){ return x.no === o.no; });
+        if(isDup){
+          (o.mats || []).forEach(function(m){ (m.photos || []).forEach(idbDel); });
+          dup++; return;
+        }
+        state.orders.unshift(o); state.dirty[o.id] = 1; ok++;
       }).catch(function(){ skip++; });
     });
   });
   chain.then(function(){
     save(); render();
-    toast(L("导入完成：成功 " + ok + " 个" + (skip ? "，跳过 " + skip + " 个不支持的文件" : ""), "Import done: " + ok + " added" + (skip ? ", " + skip + " skipped" : "")));
+    toast(L("导入完成：成功 " + ok + " 个" + (dup ? "，重复跳过 " + dup + " 个" : "") + (skip ? "，跳过 " + skip + " 个不支持的文件" : ""), "Import done: " + ok + " added" + (dup ? ", " + dup + " duplicate(s) skipped" : "") + (skip ? ", " + skip + " skipped" : "")));
   });
 });
 
 /* ============================== sync (manual only) ============================== */
+function clearEpochMs(resp){
+  var ce = resp && (resp.clear_epochs || resp.clearEpochs);
+  if(!ce || typeof ce !== "object") return 0;
+  var v = ce.suit;
+  if(v === undefined) v = ce.suit_orders;
+  if(v === undefined && ce.scopes && typeof ce.scopes === "object") v = ce.scopes.suit !== undefined ? ce.scopes.suit : ce.scopes.suit_orders;
+  if(v === undefined || v === null || v === "") return 0;
+  if(typeof v === "object") v = v.at || v.time || v.epoch || v.cleared_at || 0;
+  var ms = 0;
+  if(typeof v === "number") ms = v < 1e11 ? v * 1000 : v;
+  else { var pv = parseFloat(v); if(!isNaN(pv) && /^[\d.]+$/.test(("" + v).trim())) ms = pv < 1e11 ? pv * 1000 : pv; else ms = Date.parse(v) || 0; }
+  return ms;
+}
+function applyClearEpoch(resp){
+  var epoch = clearEpochMs(resp);
+  if(!epoch || epoch <= (state.clearEpoch || 0)) return;
+  state.clearEpoch = epoch;
+  /* an admin cleared the server: every local order created before the clear
+     is gone server-side, including ones never uploaded — drop them here too,
+     or they resurrect on the next push. Orders created after the clear stay. */
+  var kept = [];
+  state.orders.forEach(function(o){
+    var ts = o.createdAt || o.updatedAt || 0;
+    if(ts && ts < epoch){
+      (o.mats || []).forEach(function(m){ (m.photos || []).forEach(idbDel); });
+      delete state.dirty[o.id];
+      if(current && current.id === o.id) current = null;
+    } else kept.push(o);
+  });
+  state.orders = kept;
+  if(state.draft && (state.draft.createdAt || 0) < epoch){
+    (state.draft.mats || []).forEach(function(m){ (m.photos || []).forEach(idbDel); });
+    state.draft = null;
+    if(currentIsDraft) current = null;
+  }
+}
 function applyPull(resp){
+  applyClearEpoch(resp);
   var changes = (resp && (resp.changes || resp.rows || resp.data)) || (Array.isArray(resp) ? resp : []);
   var count = 0, maxUpdated = "";
   changes.forEach(function(ch){
@@ -1412,10 +1495,10 @@ function applyPull(resp){
     if(typeof data === "string"){ try{ data = JSON.parse(data); }catch(e){ data = null; } }
     var id = ch.id || (data && data.id);
     if(!id) return;
-    count++;
     var upd = ch.updated_at || ch.updatedAt || (data && data.updatedAt) || "";
     if(upd && ("" + upd) > maxUpdated) maxUpdated = "" + upd;
     if(ch.deleted){
+      count++;
       var o = findOrder(id);
       if(o){ (o.mats || []).forEach(function(m){ (m.photos || []).forEach(idbDel); }); }
       state.orders = state.orders.filter(function(x){ return x.id !== id; });
@@ -1426,7 +1509,18 @@ function applyPull(resp){
       if(!data.mats) data.mats = [];
       if(!data.m) data.m = {};
       var ex = findOrder(id);
-      if(ex) state.orders[state.orders.indexOf(ex)] = data;
+      if(ex && state.dirty[id]){
+        /* local edits not yet uploaded: never let a pull silently overwrite
+           them. The newer edit wins; an older remote copy is skipped and the
+           local version stays pending for the next push. */
+        var localUpd = ex.updatedAt || 0, remoteUpd = data.updatedAt || 0;
+        if(localUpd >= remoteUpd) return;
+      }
+      count++;
+      if(ex){
+        state.orders[state.orders.indexOf(ex)] = data;
+        if(current && current.id === id && !currentIsDraft) current = data;
+      }
       else state.orders.unshift(data);
       /* photos of a pulled order already live on the server */
       (data.mats || []).forEach(function(m){ (m.photos || []).forEach(function(pid){ state.uploadedPhotos[pid] = 1; }); });
@@ -1442,15 +1536,24 @@ function doSync(){
   if(syncing) return;
   if(!getToken()){ redirectToHub(); return; }
   syncing = true; render();
-  var uploaded = 0, downloaded = 0;
+  var uploaded = 0, downloaded = 0, photoBlocked = 0;
   var dirtyOrders = state.orders.filter(function(o){ return state.dirty[o.id]; });
   var photoJobs = [];
-  dirtyOrders.forEach(function(o){ (o.mats || []).forEach(function(m){ (m.photos || []).forEach(function(pid){ photoJobs.push(pid); }); }); });
+  dirtyOrders.forEach(function(o){ (o.mats || []).forEach(function(m){ (m.photos || []).forEach(function(pid){ photoJobs.push({ pid:pid, oid:o.id }); }); }); });
+  var failedOwners = {};
   var chain = Promise.resolve();
-  photoJobs.forEach(function(pid){ chain = chain.then(function(){ return uploadPhoto(pid); }); });
+  photoJobs.forEach(function(job){
+    chain = chain.then(function(){
+      return uploadPhoto(job.pid).then(function(ok){ if(!ok) failedOwners[job.oid] = 1; });
+    });
+  });
   chain.then(function(){
-    if(!dirtyOrders.length) return null;
-    var changes = dirtyOrders.map(function(o){ return { table:"suit_orders", id:o.id, data:o, deleted:0 }; });
+    /* an order whose photos failed is NOT pushed: pushing it would clear its
+       pending flag and its photos would never be retried */
+    var pushOrders = dirtyOrders.filter(function(o){ return !failedOwners[o.id]; });
+    photoBlocked = dirtyOrders.length - pushOrders.length;
+    if(!pushOrders.length) return null;
+    var changes = pushOrders.map(function(o){ return { table:"suit_orders", id:o.id, data:o, deleted:0 }; });
     return apiFetch("/api/sync/push", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ changes: changes }) })
       .then(function(r){
         if(!r.ok) throw new Error("push " + r.status);
@@ -1463,7 +1566,8 @@ function doSync(){
       .then(function(resp){ downloaded = applyPull(resp); });
   }).then(function(){
     save(); syncing = false; render();
-    toast(L("同步完成：上传 " + uploaded + " 条，下载 " + downloaded + " 条", "Sync done: " + uploaded + " uploaded, " + downloaded + " downloaded"));
+    if(photoBlocked) toast(L("同步完成：上传 " + uploaded + " 条，下载 " + downloaded + " 条；另有 " + photoBlocked + " 条订单的照片没传上去，已保留待上传，下次同步自动重试", "Sync done: " + uploaded + " uploaded, " + downloaded + " downloaded. " + photoBlocked + " order(s) have photos that failed to upload — kept pending and retried next sync."));
+    else toast(L("同步完成：上传 " + uploaded + " 条，下载 " + downloaded + " 条", "Sync done: " + uploaded + " uploaded, " + downloaded + " downloaded"));
   }).catch(function(){
     save(); syncing = false; render();
     toast(L("同步失败，请检查网络后重试", "Sync failed. Check your connection and try again."));
@@ -1509,6 +1613,18 @@ function fetchMe(){
     try{ var c = localStorage.getItem(ME_KEY); if(c) ME = JSON.parse(c); }catch(e){}
   });
 }
+function checkOwnerSwitch(){
+  /* local data belongs to whoever was signed in on this phone: if a
+     different account signs in, start clean instead of mixing their orders */
+  if(!ME || !ME.username) return;
+  if(state.owner && state.owner !== ME.username){
+    state.orders = []; state.draft = null; state.dirty = {}; state.uploadedPhotos = {}; state.lastSync = ""; state.clearEpoch = 0;
+    current = null;
+    idbClear();
+  }
+  state.owner = ME.username;
+  save();
+}
 function maybeWipeOldData(){
   var done = false;
   try{ done = !!localStorage.getItem(RESET_KEY); }catch(e){}
@@ -1540,7 +1656,7 @@ function initAuth(){
   }
   return chain.then(function(){
     if(!getToken()){ redirectToHub(); return new Promise(function(){}); }
-    return fetchMe().then(function(){ maybeWipeOldData(); });
+    return fetchMe().then(function(){ checkOwnerSwitch(); maybeWipeOldData(); });
   });
 }
 
