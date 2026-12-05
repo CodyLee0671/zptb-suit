@@ -839,7 +839,7 @@ function render(){
     html = backBtnHtml("home", "", "返回首页", "Back to Home") + syncBarHtml() + '<div class="toolbar"><div class="search">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg>' +
       '<input id="searchInput" type="search" placeholder="' + L("按姓名、手机号、订单号搜","Search by name, phone or order no.") + '" value="' + esc(searchQ) + '" /></div>' +
-      '<button type="button" class="btn navy" data-act="import">' + L("导入文档","Import Document") + "</button>" + "</div>";
+      (hasPerm("create") ? '<button type="button" class="btn navy" data-act="import">' + L("导入文档","Import Document") + "</button>" : "") + "</div>";
     if(!state.orders.length){
       html += '<div class="empty"><p><b>' + L("还没有历史订单","No past orders yet") + '</b></p><p>' + L("做完的订单会保存在这里，联网后自动同步到所有人的历史订单里；也可以点上面的「导入文档」，把 Word 定制单导进来。","Finished orders are saved here and sync automatically to everyone's Past Orders when online. Or tap “Import Document” above to bring in a Word order form.") + "</p></div>";
     } else if(!list.length){
@@ -858,7 +858,7 @@ function render(){
   else if(view === "detail"){
     html = backBtnHtml("history", "", "返回历史订单", "Back to Past Orders") +
       infoSection(current) + measSection(current) + matsSection(current);
-    fab('<button type="button" class="btn back danger" data-act="delreq">' + L("申请删除","Request Deletion") + "</button>" +
+    fab((hasPerm("delete") ? '<button type="button" class="btn back danger" data-act="delreq">' + L("申请删除","Request Deletion") + "</button>" : "") +
         (hasPerm("export") ? '<button type="button" class="btn" data-act="export">' + L("导出 Word","Export Word") + "</button>" : "") +
         (hasPerm("edit") ? '<button type="button" class="btn primary" data-act="saveorder">' + L("保存","Save") + "</button>" : ""));
   }
@@ -972,6 +972,13 @@ document.addEventListener("click", function(e){
   var b = e.target.closest("[data-act]");
   if(!b) return;
   var act = b.getAttribute("data-act"), arg = b.getAttribute("data-arg");
+  /* action-level permission gate: hiding a button is not enough — a
+     read-only account must not be able to mutate an order at all */
+  var MUTATE = { gender:1, appendnote:1, addmat:1, delmat:1, photo:1, delphoto:1, pickdate:1 };
+  if(MUTATE[act]){
+    if(view === "detail" && !hasPerm("edit")){ toast(L("你的账号没有修改订单的权限","Your account cannot edit orders")); return; }
+    if(view !== "detail" && currentIsDraft && !hasPerm("create")){ toast(L("你的账号没有新建订单的权限","Your account cannot create orders")); return; }
+  }
   if(act === "home"){ goto("home"); }
   else if(act === "pickdate"){
     var wrap = b.closest(".date-field");
@@ -981,7 +988,10 @@ document.addEventListener("click", function(e){
       catch(err){ try{ inp.focus(); inp.click(); }catch(e2){} }
     }
   }
-  else if(act === "start"){ startNew(); }
+  else if(act === "start"){
+    if(!hasPerm("create")){ toast(L("你的账号没有新建订单的权限","Your account cannot create orders")); return; }
+    startNew();
+  }
   else if(act === "history"){ goto("history"); if(!syncing && getToken()) doSync(); }
   else if(act === "discard"){
     openConfirm(L("放弃这张单？","Discard this order?"), L("这张没做完的定制单会被删掉，不能恢复。","This unfinished order will be deleted and cannot be recovered."), L("放弃","Discard"), function(){
@@ -990,6 +1000,13 @@ document.addEventListener("click", function(e){
     });
   }
   else if(act === "gostep"){
+    if(arg === "step4" && current && currentIsDraft){
+      /* the order form may only be reached by completing the order: jumping
+         straight to step 4 via the step bar used to render the sheet without
+         saving or syncing the order, while the page claimed it was saved */
+      completeOrder();
+      return;
+    }
     if(view === "step1" && arg !== "step1" && current && !current.name.trim()){
       toast(L("请先填客户姓名","Please enter the customer name first"));
       var nm = app.querySelector('[data-bind="name"]'); if(nm) nm.focus();
@@ -1022,16 +1039,32 @@ document.addEventListener("click", function(e){
     var m2 = current.mats[mi];
     if(m2){ var pid = m2.photos[pi]; m2.photos.splice(pi, 1); if(pid) idbDel(pid); persistCurrent(); render(); }
   }
-  else if(act === "complete"){ completeOrder(); }
-  else if(act === "export"){ exportDocx(current); }
-  else if(act === "import"){ document.getElementById("importInput").click(); }
+  else if(act === "complete"){
+    if(currentIsDraft && !hasPerm("create")){ toast(L("你的账号没有新建订单的权限","Your account cannot create orders")); return; }
+    if(!currentIsDraft && !hasPerm("edit")){ toast(L("你的账号没有修改订单的权限","Your account cannot edit orders")); return; }
+    completeOrder();
+  }
+  else if(act === "export"){
+    if(!hasPerm("export")){ toast(L("你的账号没有导出的权限","Your account cannot export")); return; }
+    exportDocx(current);
+  }
+  else if(act === "import"){
+    if(!hasPerm("create")){ toast(L("你的账号没有导入订单的权限","Your account cannot import orders")); return; }
+    document.getElementById("importInput").click();
+  }
   else if(act === "open"){
     var o = findOrder(arg);
     if(o){ current = o; currentIsDraft = false; goto("detail"); }
   }
-  else if(act === "saveorder"){ persistCurrent(); toast(L("已保存","Saved")); }
+  else if(act === "saveorder"){
+    if(!hasPerm("edit")){ toast(L("你的账号没有修改订单的权限","Your account cannot edit orders")); return; }
+    persistCurrent(); toast(L("已保存","Saved"));
+  }
   else if(act === "sync"){ doSync(); }
-  else if(act === "delreq"){ openDeleteRequest(); }
+  else if(act === "delreq"){
+    if(!hasPerm("delete")){ toast(L("你的账号没有申请删除的权限","Your account cannot request deletion")); return; }
+    openDeleteRequest();
+  }
 });
 /* ============================== ZIP (offline, built-in) ============================== */
 function xmlEsc(s){ return (s == null ? "" : s.toString()).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
@@ -1428,6 +1461,7 @@ async function importDocxFile(file){
 document.getElementById("importInput").addEventListener("change", function(){
   var files = Array.prototype.slice.call(this.files); this.value = "";
   if(!files.length) return;
+  if(!hasPerm("create")){ toast(L("你的账号没有导入订单的权限","Your account cannot import orders")); return; }
   var ok = 0, skip = 0, dup = 0;
   var chain = Promise.resolve();
   files.forEach(function(f){
