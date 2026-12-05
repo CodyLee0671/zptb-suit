@@ -184,12 +184,12 @@
       .sync-bar .sync-t{ font-size:15.5px; font-weight:800; letter-spacing:.02em; color:var(--ink); }
       .sync-bar .sync-user{ color:var(--ink2); font-weight:600; font-size:13.5px; }
       .sync-bar .sync-meta{ color:var(--ink2); font-size:13.5px; margin-top:4px; line-height:1.7; }
-      .sync-bar .sync-actions{ flex:none; display:flex; gap:10px; flex-wrap:wrap; }
-      .sync-bar .sync-btn{ flex:0 1 auto; min-height:3.2rem; font-size:15.5px; padding:10px 22px; }
+      .sync-bar .sync-actions{ flex:1 1 100%; width:100%; display:flex; gap:8px; flex-wrap:nowrap; }
+      .sync-bar .sync-btn{ flex:1 1 0; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-height:3.2rem; font-size:13.5px; padding:10px 6px; }
       .sync-bar .sync-btn:disabled{ background:#d8dfe7; border-color:#d8dfe7; color:var(--ink2); box-shadow:none; opacity:1; cursor:not-allowed; }
       .sync-bar .sync-btn:disabled:hover{ background:#d8dfe7; border-color:#d8dfe7; }
       @media (prefers-color-scheme: dark){ .sync-bar .sync-btn:disabled{ background:#2a3c52; border-color:#2a3c52; } .sync-bar .sync-btn:disabled:hover{ background:#2a3c52; border-color:#2a3c52; } }
-      @media (max-width:480px){ .sync-bar .sync-actions{ width:100%; } .sync-bar .sync-btn{ flex:1; } }
+
       /* ---------- steps ---------- */
       .steps{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:24px; }
       @media (min-width:720px){ .steps{ grid-template-columns:repeat(4,minmax(0,1fr)); } }
@@ -374,7 +374,7 @@
     <div class="warn">
       <div class="warn-in">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        <span>数据先存在本机，联网时会自动同步到服务器，所有人都能在历史订单里看到；没网时等联网后打开页面会自动同步，也可以点「一键上传服务器」立即同步。<br />Data is saved on this device first and syncs to the server automatically when online, so everyone can see it in Past Orders. If you were offline, it syncs when you reopen the page online — or tap “Upload to Server” to sync right away.</span>
+        <span>数据先存在本机，联网时会自动同步到服务器，所有人都能在历史订单里看到；没网时等联网后打开页面会自动同步，也可以点「一键上传服务器」立即同步。<br />Data is saved on this device first and syncs to the server automatically when online, so everyone can see it in Past Orders. If you were offline, it syncs when you reopen the page online — or tap “Upload” to sync right away.</span>
       </div>
     </div>
 
@@ -471,6 +471,7 @@ var LS_KEY = "zptb_suit_v1";
 var state = loadState();
 if(!state.dirty) state.dirty = {};
 if(!state.uploadedPhotos) state.uploadedPhotos = {};
+if(!state.photoKeys) state.photoKeys = {};
 if(state.lastSync === undefined || state.lastSync === null) state.lastSync = "";
 if(!state.deviceId) state.deviceId = Math.random().toString(36).slice(2, 6).toUpperCase();
 
@@ -507,6 +508,17 @@ function apiFetch(path, opts){
     if(r.status === 401){ try{ localStorage.removeItem(TOKEN_KEY); }catch(e){} redirectToHub(); }
     return r;
   });
+}
+/* the API reports failures as {error, detail} — surface the server's real
+   reason (e.g. which permission is missing) instead of blaming the network */
+function errFromResponse(r){
+  return r.json().then(function(d){
+    return new Error((d && (d.detail || d.error)) || ("HTTP " + r.status));
+  }).catch(function(){ return new Error("HTTP " + r.status); });
+}
+function throwIfBad(r){
+  if(r.ok) return r;
+  return errFromResponse(r).then(function(e){ throw e; });
 }
 function hasPerm(action){
   if(!ME) return false;              /* identity/permissions could not be loaded: fail closed, same as the other sites */
@@ -567,29 +579,48 @@ function idbClear(){
     tx.oncomplete = res; tx.onerror = res;
   }); }).catch(function(){});
 }
-/* photo blob: local IndexedDB first, then the shared server (cached back locally) */
+/* photo blob: local IndexedDB first, then the shared server (cached back locally).
+   The server addresses photos by the full object key it returns at upload
+   (photos/suit/<id>/<ts>-<uuid>.<ext>) — a bare photo id is rejected with
+   400. Keys are kept in state.photoKeys and travel inside the pushed order
+   data (see syncData) so other devices can resolve them too. */
 var remotePhotoTried = {};
 function getPhotoBlob(pid){
   return idbGet(pid).then(function(b){
     if(b) return b;
     if(remotePhotoTried[pid] || !getToken()) return null;
+    var key = state.photoKeys[pid];
+    if(!key) return null;   /* no key known for this photo: the server cannot resolve a bare id */
     remotePhotoTried[pid] = 1;
-    return apiFetch("/api/photos/" + encodeURIComponent(pid) + "?site=suit")
+    return apiFetch("/api/photos/" + key + "?site=suit")
       .then(function(r){ return r.ok ? r.blob() : null; })
       .then(function(blob){ if(blob) idbPut(pid, blob); return blob; })
       .catch(function(){ return null; });
   });
 }
 function uploadPhoto(pid){
-  if(state.uploadedPhotos[pid]) return Promise.resolve(true);
+  if(state.uploadedPhotos[pid] && state.photoKeys[pid]) return Promise.resolve(true);
   /* getPhotoBlob falls back to the server copy, so a photo that only exists
      remotely still counts; a photo found nowhere returns false so the caller
      keeps the order pending and retries on the next sync — never mark a
-     missing photo as uploaded, that silently lost photos before */
+     missing photo as uploaded, that silently lost photos before.
+     A photo uploaded by an older version has no stored key: it is uploaded
+     once more so the server returns the key other devices need. */
   return getPhotoBlob(pid).then(function(blob){
-    if(!blob) return false;
+    if(!blob) return !!state.uploadedPhotos[pid];
     return apiFetch("/api/photos", { method:"POST", headers:{ "X-Photo-Site":"suit", "X-Photo-Id":pid, "Content-Type": blob.type || "image/jpeg" }, body: blob })
-      .then(function(r){ if(r.ok){ state.uploadedPhotos[pid] = 1; return true; } return false; })
+      .then(function(r){
+        if(!r.ok) return false;
+        return r.json().then(function(d){
+          if(d && d.key) state.photoKeys[pid] = d.key;
+          state.uploadedPhotos[pid] = 1;
+          save();
+          return true;
+        }).catch(function(){
+          state.uploadedPhotos[pid] = 1;
+          return true;
+        });
+      })
       .catch(function(){ return false; });
   });
 }
@@ -656,6 +687,11 @@ function syncData(o){
   d.garments = itemsText(o);
   d.delivery_date = o.delivery_date || "";
   d.status = orderStatus(o);
+  /* server photo object keys for this order's photos, so devices that pull
+     the order can download the photos (the server only accepts full keys) */
+  var pk = {};
+  (o.mats || []).forEach(function(m){ (m.photos || []).forEach(function(pid){ if(state.photoKeys[pid]) pk[pid] = state.photoKeys[pid]; }); });
+  if(Object.keys(pk).length) d.photoKeys = pk; else delete d.photoKeys;
   return d;
 }
 
@@ -882,7 +918,7 @@ function syncBarHtml(){
     '<div class="sync-meta">' + L("待上传","Pending") + " " + n + " " + L("条","order(s)") + " · " + L("上次同步","Last sync") + "：" + esc(formatSyncTime(state.lastSync)) + "</div></div>" +
     '<div class="sync-actions">' +
     '<button type="button" class="' + btnCls + '" data-act="sync"' + (isDisabled ? " disabled" : "") + ">" +
-    (syncing ? L("同步中…","Syncing…") : L("一键上传服务器","Upload to Server")) + "</button>" +
+    (syncing ? L("同步中…","Syncing…") : L("一键上传服务器","Upload")) + "</button>" +
     /* pull must stay reachable when there is nothing to upload: other
        people's new orders and admin clears only arrive via a pull */
     '<button type="button" class="btn sync-btn" data-act="sync"' + (syncing ? " disabled" : "") + ">" +
@@ -966,7 +1002,7 @@ function render(){
   else if(view === "detail"){
     html = backBtnHtml("history", "", "返回历史订单", "Back to Past Orders") +
       infoSection(current) + statusSection(current) + measSection(current) + matsSection(current);
-    fab((hasPerm("delete") ? '<button type="button" class="btn back danger" data-act="delreq">' + L("申请删除","Request Deletion") + "</button>" : "") +
+    fab((hasPerm("edit") ? '<button type="button" class="btn back danger" data-act="delreq">' + L("申请删除","Request Deletion") + "</button>" : "") +
         (hasPerm("export") ? '<button type="button" class="btn" data-act="export">' + L("导出 Word","Export Word") + "</button>" : "") +
         (hasPerm("edit") ? '<button type="button" class="btn primary" data-act="saveorder">' + L("保存","Save") + "</button>" : ""));
   }
@@ -1142,8 +1178,13 @@ function onNotifTap(id){
   updateBell();
   renderNotifPanel();
   var go = function(){
-    if(n.link){ location.href = n.link; }
-    else if(/delete|approv|request/i.test(n.type || "")){ location.href = HUB_URL; }
+    /* the server's link values are Workbench-internal page slugs
+       (e.g. "admin-delete-requests", "warehouse-lookup"), not URLs —
+       following one as an address lands on a dead page on this site.
+       Only real http(s) links are followed; everything else opens the
+       Workbench, which routes the slug itself. */
+    if(n.link && /^https?:\/\//i.test(n.link)){ location.href = n.link; }
+    else if(n.link || /delete|approv|request/i.test(n.type || "")){ location.href = HUB_URL; }
   };
   if(!wasUnread){ go(); return; }
   /* mark read first, but never let a slow network hold the tap hostage */
@@ -1299,7 +1340,9 @@ document.addEventListener("click", function(e){
   }
   else if(act === "sync"){ doSync(); }
   else if(act === "delreq"){
-    if(!hasPerm("delete")){ toast(L("你的账号没有申请删除的权限","Your account cannot request deletion")); return; }
+    /* the server gates delete requests on suit.view + suit.edit (there is no
+       separate suit.delete check server-side), so gate on edit here too */
+    if(!hasPerm("edit")){ toast(L("你的账号没有申请删除的权限","Your account cannot request deletion")); return; }
     openDeleteRequest();
   }
 });
@@ -1789,6 +1832,11 @@ function applyPull(resp){
       data.id = id;
       if(!data.mats) data.mats = [];
       if(!data.m) data.m = {};
+      /* photo object keys ride inside the order data: remember them so this
+         device can download the order's photos from the server */
+      if(data.photoKeys && typeof data.photoKeys === "object"){
+        for(var pk in data.photoKeys) state.photoKeys[pk] = data.photoKeys[pk];
+      }
       /* orders saved before delivery_date / status existed: fill the
          defaults so every screen can read them without special cases */
       if(data.delivery_date === undefined || data.delivery_date === null) data.delivery_date = "";
@@ -1840,22 +1888,40 @@ function doSync(){
     if(!pushOrders.length) return null;
     var changes = pushOrders.map(function(o){ return { table:"suit_orders", id:o.id, data:syncData(o), deleted:0 }; });
     return apiFetch("/api/sync/push", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ changes: changes }) })
-      .then(function(r){
-        if(!r.ok) throw new Error("push " + r.status);
+      .then(throwIfBad)
+      .then(function(){
         uploaded = changes.length;
         changes.forEach(function(c){ delete state.dirty[c.id]; });
       });
   }).then(function(){
-    return apiFetch("/api/sync/pull?since=" + encodeURIComponent(state.lastSync || ""))
-      .then(function(r){ if(!r.ok) throw new Error("pull " + r.status); return r.json(); })
-      .then(function(resp){ downloaded = applyPull(resp); });
+    /* the server pages pull results (has_more): keep pulling from the
+       returned server_time until the backlog is fully fetched */
+    var pages = 0;
+    var pullStep = function(){
+      return apiFetch("/api/sync/pull?since=" + encodeURIComponent(state.lastSync || ""))
+        .then(throwIfBad)
+        .then(function(r){ return r.json(); })
+        .then(function(resp){
+          downloaded += applyPull(resp);
+          pages++;
+          if(resp && resp.has_more && pages < 10) return pullStep();
+        });
+    };
+    return pullStep();
   }).then(function(){
     save(); syncing = false; render();
     if(photoBlocked) toast(L("同步完成：上传 " + uploaded + " 条，下载 " + downloaded + " 条；另有 " + photoBlocked + " 条订单的照片没传上去，已保留待上传，下次同步自动重试", "Sync done: " + uploaded + " uploaded, " + downloaded + " downloaded. " + photoBlocked + " order(s) have photos that failed to upload — kept pending and retried next sync."));
     else toast(L("同步完成：上传 " + uploaded + " 条，下载 " + downloaded + " 条", "Sync done: " + uploaded + " uploaded, " + downloaded + " downloaded"));
-  }).catch(function(){
+  }).catch(function(err){
     save(); syncing = false; render();
-    toast(L("同步失败，请检查网络后重试", "Sync failed. Check your connection and try again."));
+    var reason = (err && err.message) ? String(err.message) : "";
+    if(!reason || /failed to fetch|networkerror|load failed|abort/i.test(reason)){
+      toast(L("同步失败，请检查网络后重试", "Sync failed. Check your connection and try again."));
+    } else {
+      /* the server gave a real reason (permission, conflict, bad request…):
+         show it instead of claiming it was the network */
+      toast(L("同步失败：", "Sync failed: ") + reason);
+    }
   });
 }
 
@@ -1873,9 +1939,13 @@ function openDeleteRequest(){
     apiFetch("/api/delete-requests", { method:"POST", headers:{ "Content-Type":"application/json" },
       body: JSON.stringify({ table:"suit_orders", row_id: current.id, reason: reason }) })
       .then(function(r){
-        closeModal();
-        if(r.ok) toast(L("已提交申请，等待管理员批准", "Request submitted, awaiting admin approval"));
-        else toast(L("提交失败，请检查网络后重试", "Failed. Check your connection and try again."));
+        if(r.ok){ closeModal(); toast(L("已提交申请，等待管理员批准", "Request submitted, awaiting admin approval")); return; }
+        /* show the server's real reason (already pending, no permission,
+           order not on the server…) instead of blaming the network */
+        return errFromResponse(r).then(function(e){
+          closeModal();
+          toast(L("提交失败：", "Failed: ") + e.message);
+        });
       })
       .catch(function(){ closeModal(); toast(L("提交失败，请检查网络后重试", "Failed. Check your connection and try again.")); });
   });
@@ -1903,7 +1973,7 @@ function checkOwnerSwitch(){
      different account signs in, start clean instead of mixing their orders */
   if(!ME || !ME.username) return;
   if(state.owner && state.owner !== ME.username){
-    state.orders = []; state.draft = null; state.dirty = {}; state.uploadedPhotos = {}; state.lastSync = ""; state.clearEpoch = 0;
+    state.orders = []; state.draft = null; state.dirty = {}; state.uploadedPhotos = {}; state.photoKeys = {}; state.lastSync = ""; state.clearEpoch = 0;
     current = null;
     idbClear();
   }
@@ -1916,7 +1986,7 @@ function maybeWipeOldData(){
   if(done) return;
   /* first run of the cloud version: local data from the old version is NOT
      uploaded; the device starts fresh from the (empty) server. */
-  state.orders = []; state.draft = null; state.dirty = {}; state.uploadedPhotos = {}; state.lastSync = "";
+  state.orders = []; state.draft = null; state.dirty = {}; state.uploadedPhotos = {}; state.photoKeys = {}; state.lastSync = "";
   current = null;
   save();
   idbClear();
