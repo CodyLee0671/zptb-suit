@@ -800,6 +800,62 @@ function statusSection(o){
     '<p class="sub" style="margin-top:14px;">' + L("标为「已交货」后，这单不再出现在工作台的订单进度里，在历史订单里照常能查。","Once marked Delivered, this order no longer appears in the Workbench progress board; it stays searchable here in Past Orders.") + "</p></div>";
 }
 
+
+/* 量体异常提醒（只提醒、绝不拦截保存；人填的数据永远优先）：
+   数值明显超出合理范围或互相矛盾时弹确认，点「继续保存」照常保存。 */
+var MEAS_RANGES = {
+  height:[80,230], weight:[20,250], neck:[20,70], chest:[50,200],
+  chestBack:[20,90], waist:[40,200], belly:[40,220], bellyH:[60,160],
+  shoulder:[25,80], frontShoulder:[15,60], sleeveR:[30,100], sleeveL:[30,100],
+  bicep:[15,80], wristR:[8,40], wristL:[8,40], backWaistLen:[20,80],
+  backCenter:[40,120], backWaistH:[70,170], frontWaistLen:[20,90],
+  frontWaistH:[70,170], bustPoint:[50,160], bustDist:[8,50], frontLen:[40,130],
+  trouserWaist:[40,200], hip:[50,220], sittingH:[40,120], thigh:[25,110],
+  rise:[15,70], knee:[20,80], calf:[15,80], waistKnee:[30,100],
+  trouserR:[50,150], trouserL:[50,150], skirtLen:[20,150], bottomHem:[8,60],
+  shoe:[30,55]
+};
+function measWarnings(o){
+  var warns = [];
+  if(!o || !o.m) return warns;
+  MEAS.forEach(function(f){
+    var v = parseFloat(o.m[f.k]);
+    if(!isFinite(v) || v <= 0) return;
+    var r = MEAS_RANGES[f.k];
+    if(r && (v < r[0] || v > r[1]))
+      warns.push(L(f.zh, f.en) + " " + v + L("（常见范围 "," (usual range ") + r[0] + "-" + r[1] + ")");
+  });
+  var h = parseFloat(o.m.height);
+  if(isFinite(h) && h > 0){
+    ["sleeveR","sleeveL"].forEach(function(k){
+      var v = parseFloat(o.m[k]);
+      if(isFinite(v) && v > h)
+        warns.push(L(k === "sleeveR" ? "右袖长比身高还长" : "左袖长比身高还长",
+                     (k === "sleeveR" ? "Right" : "Left") + " sleeve is longer than height"));
+    });
+    ["trouserR","trouserL"].forEach(function(k){
+      var v = parseFloat(o.m[k]);
+      if(isFinite(v) && v > h)
+        warns.push(L(k === "trouserR" ? "右裤长比身高还长" : "左裤长比身高还长",
+                     (k === "trouserR" ? "Right" : "Left") + " trouser length is longer than height"));
+    });
+  }
+  var sr = parseFloat(o.m.sleeveR), sl = parseFloat(o.m.sleeveL);
+  if(isFinite(sr) && isFinite(sl) && Math.abs(sr - sl) > 8)
+    warns.push(L("左右袖长差很多（" + sr + " / " + sl + "）",
+                 "Left/right sleeves differ a lot (" + sr + " / " + sl + ")"));
+  return warns;
+}
+function confirmMeasWarnings(proceed){
+  var warns = measWarnings(current);
+  if(!warns.length){ proceed(); return; }
+  openConfirm(
+    L("量体数据请复查", "Please double-check measurements"),
+    warns.join("<br>") + "<br>" + L("确认没填错可以继续保存，不会拦截。",
+      "If these are correct, continue — saving is not blocked."),
+    L("继续保存", "Continue anyway"),
+    proceed);
+}
 function measSection(o){
   var html = '<div class="card"><h3><span class="bar"></span>' + L("量体数据","Measurements") + "</h3>" +
     '<p class="sub">' + L("单位：厘米（身高、体重、鞋码除外）；没量的可以空着，不用填 0。","In cm (except height, weight and shoe size). Leave unmeasured fields blank.") + "</p>";
@@ -1282,7 +1338,12 @@ document.addEventListener("click", function(e){
       var nm = app.querySelector('[data-bind="name"]'); if(nm) nm.focus();
       return;
     }
-    persistCurrent(); goto(arg);
+    persistCurrent();
+    if(view === "step2" && arg !== "step2" && arg !== "step1"){
+      confirmMeasWarnings(function(){ goto(arg); });
+      return;
+    }
+    goto(arg);
   }
   else if(act === "gender"){ if(current){ current.gender = arg; persistCurrent(); render(); } }
   else if(act === "setstatus"){
@@ -1327,7 +1388,7 @@ document.addEventListener("click", function(e){
   else if(act === "complete"){
     if(currentIsDraft && !hasPerm("create")){ toast(L("你的账号没有新建订单的权限","Your account cannot create orders")); return; }
     if(!currentIsDraft && !hasPerm("edit")){ toast(L("你的账号没有修改订单的权限","Your account cannot edit orders")); return; }
-    completeOrder();
+    confirmMeasWarnings(function(){ completeOrder(); });
   }
   else if(act === "export"){
     if(!hasPerm("export")){ toast(L("你的账号没有导出的权限","Your account cannot export")); return; }
@@ -1343,7 +1404,7 @@ document.addEventListener("click", function(e){
   }
   else if(act === "saveorder"){
     if(!hasPerm("edit")){ toast(L("你的账号没有修改订单的权限","Your account cannot edit orders")); return; }
-    persistCurrent(); toast(L("已保存","Saved"));
+    confirmMeasWarnings(function(){ persistCurrent(); toast(L("已保存","Saved")); });
   }
   else if(act === "sync"){ doSync(); }
   else if(act === "delreq"){
@@ -2153,7 +2214,7 @@ initAuth().then(function(){ render(); fetchNotifs(); if(getToken() && !syncing) 
     msgsEl.scrollTop = msgsEl.scrollHeight;
     return d;
   }
-  var CHIPS = ['怎么录付款？', '哪些订单快到期了？', 'How do I record a payment?', 'Which orders are due soon?'];
+  var CHIPS = ['怎么录付款？', '交货风险分析', '报价参考', '异常订单', '呆滞库存', '补货建议', '扣分趋势', 'How do I record a payment?', 'Delivery risk analysis', 'Quote reference', 'Abnormal orders', 'Slow-moving stock', 'Replenishment advice', 'FSA deduction trend'];
   CHIPS.forEach(function (c) {
     var b = document.createElement('button');
     b.type = 'button'; b.className = 'zptb-ai-chip'; b.textContent = c;
