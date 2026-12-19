@@ -1421,7 +1421,7 @@ function updateBell(serverUnread){
 function fetchNotifs(){
   if(!getToken()){ updateBell(0); return; }
   updateBell();
-  apiFetch("/api/notifications?limit=50").then(function(r){
+  apiFetch("/api/notifications?limit=50&site=hub").then(function(r){
     if(!r.ok) return;
     return r.json().then(function(d){
       notifItems = (d && d.notifications) || [];
@@ -1459,7 +1459,7 @@ function markAllNotifsRead(){
   notifItems.forEach(function(n){ if(!n.read_at) n.read_at = now; });
   updateBell(0);
   renderNotifPanel();
-  apiFetch("/api/notifications/read", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ all:true }) }).catch(function(){});
+  apiFetch("/api/notifications/read", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ all:true, site:'hub' }) }).catch(function(){});
 }
 function onNotifTap(id){
   var n = null;
