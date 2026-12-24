@@ -584,6 +584,24 @@ input[type=checkbox],input[type=radio]{accent-color:#10304f}
 /* sync card now sits above the hero */
 .home-hero{padding-top:18px}
 </style>
+<style id="zptb-sync-btn-v7">
+/* v7: sync buttons two lines (Chinese / English+count), never truncated */
+.sync-actions,.sync-btn-row{align-items:stretch}
+.sync-actions>.btn,.sync-actions>.sync-btn,.sync-btn-row>.btn,.sync-btn-row>.sync-btn,
+.sync-bar>.sync-btn,.sync-bar>.pull-btn,.sync-bar .sync-actions>.sync-btn{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  flex:1 1 0;min-width:0;white-space:normal;overflow:visible;text-overflow:clip;
+  line-height:1.3;padding:9px 4px;min-height:3.5rem;text-align:center;box-sizing:border-box}
+.sync-actions .en,.sync-btn-row .en,.sync-bar .sync-btn .en,.sync-bar .pull-btn .en{
+  display:block;font-size:12px;font-weight:600;line-height:1.3}
+.sync-btn-zh{display:block;line-height:1.3}
+.sync-btn-en{display:block;font-size:12px;font-weight:600;line-height:1.3}
+.sync-note,.sync-meta,.sync-info{overflow-wrap:break-word}
+@media (max-width:360px){
+  .sync-actions>.btn,.sync-actions>.sync-btn,.sync-btn-row>.btn,.sync-btn-row>.sync-btn,
+  .sync-bar>.sync-btn,.sync-bar>.pull-btn{font-size:13px;padding:8px 2px}
+}
+</style>
 </head>
   <body>
     <header class="topbar">
@@ -2539,7 +2557,7 @@ initAuth().then(function(){ render(); fetchNotifs(); if(getToken() && !syncing) 
      settings page, so no entry on the main page there (marker only). -->
 <script>
 (function(){
-  var ZPTB_PAGE_VERSION = '2026.12.24.6';
+  var ZPTB_PAGE_VERSION = '2026.12.24.7';
   window.ZPTB_PAGE_VERSION = ZPTB_PAGE_VERSION;
   var latest = null, checking = false;
   var css = document.createElement('style');
