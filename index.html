@@ -848,10 +848,10 @@ function hasPerm(action){
   if(s && typeof s === "object" && (action in s)) return !!s[action];
   if(("suit." + action) in p) return !!p["suit." + action];
   if(("suit_" + action) in p) return !!p["suit_" + action];
-  /* a suit permission record exists but does not mention this action:
-     fail closed instead of silently allowing everything */
-  if(s && typeof s === "object" && Object.keys(s).length) return false;
-  return true;                       /* no suit record at all (legacy account): keep access */
+  /* No suit permission record at all: fail closed. The API always
+     sends a suit group for real accounts, so a missing group means
+     this account was never granted suit access. */
+  return false;
 }
 function loadState(){
   try{
@@ -2247,7 +2247,7 @@ function applyPull(resp){
   var changes = (resp && (resp.changes || resp.rows || resp.data)) || (Array.isArray(resp) ? resp : []);
   var count = 0, maxUpdated = "";
   changes.forEach(function(ch){
-    if(!ch || (ch.table && ch.table !== "suit_orders")) return;
+    var tbl = ch.table || ch.table_name; if(!ch || (tbl && tbl !== "suit_orders")) return;
     var data = ch.data;
     if(typeof data === "string"){ try{ data = JSON.parse(data); }catch(e){ data = null; } }
     var id = ch.id || (data && data.id);
@@ -2478,6 +2478,7 @@ initAuth().then(function(){ render(); fetchNotifs(); fetchWhCatalog(); if(getTok
     html.pwa-standalone #zptbAiPanel{ height:calc(100dvh - 24px - max(env(safe-area-inset-top, 0px), 50px) - env(safe-area-inset-bottom, 0px)); }
     html.pwa-standalone #zptbAiHead{ padding-top:calc(14px + max(env(safe-area-inset-top, 0px), 50px)); }
   }
+  @media (prefers-color-scheme: dark){#zptbAiPanel{background:#16283c;color:#eef4fa;border-color:#2a415c}#zptbAiMsgs{background:#101f30}#zptbAiQuick{background:#101f30}#zptbAiQuickToggle{color:#f5b921}.zptb-ai-bot{background:#1d334d;color:#eef4fa}}
   #zptbAiHead{ background:#10304f; color:#fff; padding:14px 16px; display:flex;
     align-items:center; gap:10px; flex:0 0 auto; }
   #zptbAiHead .t{ font-size:16px; font-weight:700; }
@@ -2515,7 +2516,7 @@ initAuth().then(function(){ render(); fetchNotifs(); fetchWhCatalog(); if(getTok
 <div id="zptbAiPanel" role="dialog" aria-label="AI助手 AI Assistant">
   <div id="zptbAiHead">
     <div><div class="t">AI助手 AI Assistant</div>
-    <div class="s">问用法、查订单库存 · Ask how-to &amp; data <span style="opacity:.65">· v21</span></div></div>
+    <div class="s">问用法、查订单库存 · Ask how-to &amp; data</div></div>
     <button id="zptbAiClose" type="button" aria-label="关闭 Close">✕</button>
   </div>
   <div id="zptbAiMsgs"></div>
@@ -2675,7 +2676,7 @@ initAuth().then(function(){ render(); fetchNotifs(); fetchWhCatalog(); if(getTok
      settings page, so no entry on the main page there (marker only). -->
 <script>
 (function(){
-  var ZPTB_PAGE_VERSION = '2026.12.28.5';
+  var ZPTB_PAGE_VERSION = '2026.12.28.6';
   window.ZPTB_PAGE_VERSION = ZPTB_PAGE_VERSION;
   var latest = null, checking = false;
   var css = document.createElement('style');
