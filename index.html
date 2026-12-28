@@ -721,6 +721,70 @@ var STYLE_GROUPS = [
   { zh:"衬衫领型", en:"Shirt Collar", opts:[ L("标准领","Standard Collar"), L("温莎领","Windsor Collar") ] }
 ];
 var DEFAULT_KINDS = [ L("面料","Fabric"), L("纽扣","Buttons"), L("内衬","Lining") ];
+/* ===== warehouse v2 只读目录：西装只能选仓库货或客户自带，不能改目录 ===== */
+var WH_CATALOG_KEY = "zptb_suit_wh_catalog_v2";
+var WH_CATALOG = [];
+try{ WH_CATALOG = JSON.parse(localStorage.getItem(WH_CATALOG_KEY) || "[]") || []; }catch(e){ WH_CATALOG = []; }
+function whPickNum(o, keys){
+  for(var i=0;i<keys.length;i++) if(o && o[keys[i]] != null && o[keys[i]] !== "") return Number(o[keys[i]]) || 0;
+  return null;
+}
+function normalizeWhItem(raw){
+  if(!raw) return null;
+  if(raw.item && typeof raw.item === "object") raw = Object.assign({}, raw.item, raw, { item: undefined });
+  var st = raw.stock || raw.summary || raw.stock_summary || raw.stockSummary || {};
+  function pick(keys){ var v = whPickNum(raw, keys); return v == null ? whPickNum(st, keys) : v; }
+  var kind = raw.kind || raw.type || "";
+  if(kind !== "fabric" && kind !== "accessory")
+    kind = /布|面料|fabric|cloth/i.test((raw.category||"")+" "+(raw.nameZh||raw.name_zh||raw.name||"")) ? "fabric" : "accessory";
+  var nameZh = raw.nameZh || raw.name_zh || raw.zh || "", nameEn = raw.nameEn || raw.name_en || raw.en || "";
+  var qty = pick(["qty","quantity","onHand","on_hand","stockQty","accessoryQty","metres","meters","totalMetres","total_metres"]);
+  var reserved = pick(["reserved","reservedQty","reservedUnissued","reserved_unissued","reservedUnissuedPlanned","reserved_unissued_planned","plannedReserved","unissuedPlanned"]);
+  var available = pick(["available","availableQty","available_qty","availableMetres","available_metres"]);
+  if(qty == null) qty = 0; if(reserved == null) reserved = 0;
+  if(available == null) available = qty - reserved;
+  return { id: raw.id || raw.itemId || raw.item_id || "", code: raw.code || "", kind: kind,
+    name: raw.name || [nameZh, nameEn].filter(Boolean).join(" ") || raw.code || "",
+    color: raw.color || raw.colour || "", spec: raw.spec || "",
+    unit: raw.unit || (kind === "fabric" ? "米 m" : ""), qty: qty, reserved: reserved, available: available,
+    active: raw.active !== false && !raw.mergedInto && !raw.merged_into };
+}
+function setWhCatalog(j){
+  var list = Array.isArray(j) ? j : (j && (j.items || j.catalog || j.data || j.rows)) || [];
+  var summary = j && (j.summary || j.stockSummary || j.stock_summary);
+  if(summary && !Array.isArray(summary) && typeof summary === "object"){
+    list = list.map(function(raw){
+      var s = summary[raw.id || raw.itemId || raw.item_id] || summary[raw.code];
+      return s ? Object.assign({}, raw, s) : raw;
+    });
+  }
+  WH_CATALOG = list.map(normalizeWhItem).filter(function(x){ return x && x.active && (x.code || x.id); });
+  try{ localStorage.setItem(WH_CATALOG_KEY, JSON.stringify(WH_CATALOG)); }catch(e){}
+  return WH_CATALOG;
+}
+function whItemById(id){ for(var i=0;i<WH_CATALOG.length;i++) if(id && String(WH_CATALOG[i].id) === String(id)) return WH_CATALOG[i]; return null; }
+function whItemByCode(code){ for(var i=0;i<WH_CATALOG.length;i++) if(code && WH_CATALOG[i].code === code) return WH_CATALOG[i]; return null; }
+function whItemForMat(mt){ return mt ? (whItemById(mt.warehouse_item_id) || whItemByCode(mt.code)) : null; }
+function fetchWhCatalog(){
+  if(!getToken()) return Promise.resolve(WH_CATALOG);
+  return apiFetch("/api/warehouse-v2/catalog").then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(j){ if(j){ setWhCatalog(j); if(view === "step3" || view === "detail") render(); } return WH_CATALOG; })
+    .catch(function(){ return WH_CATALOG; });
+}
+function validateMats(o){
+  var mats = (o && o.mats) || [];
+  for(var i=0;i<mats.length;i++){
+    var mt = mats[i];
+    if(mt.source === "own"){
+      if(!String(mt.note || mt.name || "").trim())
+        return L("第 " + (i+1) + " 项客户自带要写说明", "Item " + (i+1) + ": describe the customer’s own material");
+    } else if(!whItemForMat(mt)){
+      return L("第 " + (i+1) + " 项还没选仓库货品（或改客户自带，不用就删掉）",
+        "Item " + (i+1) + ": select a warehouse item, customer’s own, or delete it");
+    }
+  }
+  return "";
+}
 
 /* ============================== storage ============================== */
 var LS_KEY = "zptb_suit_v1";
@@ -901,7 +965,7 @@ function genNo(){
   return "ZPTB-" + key + "-" + (n < 100 ? (n < 10 ? "00" : "0") : "") + n + "-" + state.deviceId;
 }
 function defaultMats(){
-  return DEFAULT_KINDS.map(function(kd){ return { id:uid(), kind:kd, code:"", note:"", photos:[] }; });
+  return DEFAULT_KINDS.map(function(kd){ return { id:uid(), kind:kd, source:"warehouse", warehouse_item_id:"", warehouse_name:"", unit:"", code:"", note:"", photos:[] }; });
 }
 function newOrder(){
   return { id:uid(), no:genNo(), name:"", phone:"", gender:"male", designer:"", date:todayStr(),
@@ -983,6 +1047,8 @@ function completeOrder(){
     goto("step1");
     return;
   }
+  var matErr = validateMats(current);
+  if(matErr){ toast(matErr); goto("step3"); return; }
   if(currentIsDraft){
     state.orders.unshift(current);
     state.draft = null;
@@ -1125,16 +1191,45 @@ function measSection(o){
   return html;
 }
 
+function whMatOptions(mt){
+  var selected = mt.code || mt.warehouse_item_id || "";
+  var h = '<option value="">— ' + L("选仓库货品","Select warehouse item") + ' —</option>';
+  var found = false;
+  WH_CATALOG.forEach(function(it){
+    var v = it.code || it.id; if(v === selected) found = true;
+    h += '<option value="' + esc(v) + '"' + (v === selected ? " selected" : "") + ">" +
+      esc(it.kind === "fabric" ? L("面料","Fabric") : L("辅料","Accessory")) + " · " + esc(it.name) +
+      (it.color ? " · " + esc(it.color) : "") + (it.spec ? " · " + esc(it.spec) : "") +
+      (it.code ? "（" + esc(it.code) + "）" : "") + " · " + L("可用","Available") + " " + it.available + esc(it.unit || "") + "</option>";
+  });
+  if(selected && !found) h += '<option value="' + esc(selected) + '" selected>' + L("旧编码","Old code") + " " + esc(selected) + "（" + L("目录里没有，请重选","not in catalog, reselect") + "）</option>";
+  if(!WH_CATALOG.length) h += '<option value="" disabled>' + L("目录为空，先刷新拉取","Catalog empty — refresh first") + "</option>";
+  return h;
+}
+function whMatInfo(mt){
+  var it = whItemForMat(mt);
+  if(!it) return L("必须选一件仓库货，或改客户自带。","Select a warehouse item or customer’s own.");
+  return L("编码","Code") + " <b>" + esc(it.code) + "</b> · " + L("在库","In stock") + " " + it.qty + esc(it.unit || "") +
+    " · " + L("未领预留","Reserved (unissued)") + " " + it.reserved + esc(it.unit || "") +
+    " · " + L("可用","Available") + " <b>" + it.available + esc(it.unit || "") + "</b>";
+}
 function matsSection(o){
   var html = '<div class="card"><h3><span class="bar"></span>' + L("面料辅料","Fabric & Accessories") + "</h3>" +
-    '<p class="sub">' + L("编码手动输入（仓储系统生成的编码），可以拍照、写备注；点「添加辅料」可以加拉链等其他种类。","Type the code from the warehouse system. Add a photo and note for each item; tap “Add Accessory” for zippers and more.") + "</p>";
+    '<p class="sub">' + L("从仓库目录选货（只读，不能在这里改目录），或选客户自带；可以拍照、写备注。","Select from the read-only warehouse catalog, or customer’s own. Add a photo and note for each item.") + "</p>";
   o.mats.forEach(function(mt, i){
     html += '<div class="mat"><div class="mat-top"><span class="idx">' + (i+1) + "</span>" +
       '<input type="text" class="kind" data-mat="' + i + '" data-f="kind" value="' + esc(mt.kind) + '" aria-label="' + L("种类","Kind") + '" />' +
       '<button type="button" class="btn small danger del" data-act="delmat" data-arg="' + i + '">' + L("删除","Delete") + "</button></div>" +
       '<div class="grid">' +
-        '<div class="field"><label>' + L("编码","Code") + '</label><input type="text" data-mat="' + i + '" data-f="code" value="' + esc(mt.code) + '" placeholder="' + L("如","e.g.") + ' FB-001" autocomplete="off" /></div>' +
-        '<div class="field span2"><label>' + L("备注","Note") + '</label><input type="text" data-mat="' + i + '" data-f="note" value="' + esc(mt.note) + '" autocomplete="off" /></div>' +
+        '<div class="field"><label>' + L("来源","Source") + '</label><select data-mat-source="' + i + '">' +
+          '<option value="warehouse"' + (mt.source !== "own" ? " selected" : "") + '>' + L("仓库货品","Warehouse item") + '</option>' +
+          '<option value="own"' + (mt.source === "own" ? " selected" : "") + '>' + L("客户自带","Customer’s own") + '</option></select></div>' +
+        (mt.source === "own"
+          ? '<div class="field span2"><label>' + L("自带说明","Own material") + '</label><input type="text" data-mat="' + i + '" data-f="note" value="' + esc(mt.note) + '" placeholder="' + L("如：客户自带黑色面料","e.g. customer’s black fabric") + '" autocomplete="off" /></div>'
+          : '<div class="field span2"><label>' + L("仓库货品（只读目录）","Warehouse item (read-only catalog)") + '</label>' +
+            '<select data-mat-item="' + i + '">' + whMatOptions(mt) + '</select>' +
+            '<div class="sub" style="margin-top:6px">' + whMatInfo(mt) + '</div></div>' +
+            '<div class="field span2"><label>' + L("备注","Note") + '</label><input type="text" data-mat="' + i + '" data-f="note" value="' + esc(mt.note) + '" autocomplete="off" /></div>') +
       "</div>" +
       '<div class="photos">' + (mt.photos||[]).map(function(pid, pi){
         return '<span class="ph"><img data-phid="' + pid + '" alt="" /><button type="button" data-act="delphoto" data-arg="' + i + ":" + pi + '" aria-label="删除照片 Delete photo">×</button></span>';
@@ -1182,7 +1277,10 @@ function sheetHtml(o){
 
   var trows = "<tr class='sec'><td style='width:27%'>" + L("种类","Kind") + "</td><td style='width:29%'>" + L("编码","Code") + "</td><td>" + L("备注","Note") + "</td></tr>";
   o.mats.forEach(function(mt){
-    trows += "<tr><td>" + esc(mt.kind) + "</td><td>" + esc(mt.code) + "</td><td>" + esc(mt.note) + "</td></tr>";
+    var wit = whItemForMat(mt);
+    var codeTxt = mt.source === "own" ? L("客户自带","Customer’s own")
+      : ((wit ? wit.name + "（" + wit.code + "）" : (mt.warehouse_name || mt.code || "")));
+    trows += "<tr><td>" + esc(mt.kind) + "</td><td>" + esc(codeTxt) + "</td><td>" + esc(mt.note) + "</td></tr>";
   });
   if(o.note) trows += "<tr><td class='lb'>" + L("总备注","General Note") + "</td><td colspan='2'>" + esc(o.note) + "</td></tr>";
   var mats = "<table>" + trows + "</table>";
@@ -1353,7 +1451,7 @@ function openAddMat(prefill){
   document.getElementById("mOk").addEventListener("click", function(){
     var name = document.getElementById("newKind").value.trim();
     if(!name){ toast(L("请先填种类名称","Please enter a kind name")); return; }
-    current.mats.push({ id:uid(), kind:name, code:"", note:"", photos:[] });
+    current.mats.push({ id:uid(), kind:name, source:"warehouse", warehouse_item_id:"", warehouse_name:"", unit:"", code:"", note:"", photos:[] });
     if(DEFAULT_KINDS.indexOf(name) < 0 && state.customKinds.indexOf(name) < 0){ state.customKinds.push(name); }
     persistCurrent(); closeModal(); render();
   });
@@ -1540,6 +1638,20 @@ app.addEventListener("change", function(e){
     persistCurrent();
   }
   if(t.hasAttribute("data-bind") && t.type === "date"){ current[t.getAttribute("data-bind")] = t.value; persistCurrent(); render(); }
+  if(t.hasAttribute("data-mat-source")){
+    var smt = current.mats[+t.getAttribute("data-mat-source")];
+    if(smt){ smt.source = t.value; if(t.value === "own"){ smt.warehouse_item_id = ""; smt.warehouse_name = ""; smt.code = ""; smt.unit = ""; } persistCurrent(); render(); }
+  }
+  if(t.hasAttribute("data-mat-item")){
+    var imt = current.mats[+t.getAttribute("data-mat-item")];
+    var wit2 = whItemByCode(t.value) || whItemById(t.value);
+    if(imt){
+      imt.source = "warehouse";
+      imt.warehouse_item_id = wit2 ? wit2.id : ""; imt.warehouse_name = wit2 ? wit2.name : "";
+      imt.code = wit2 ? wit2.code : t.value; imt.unit = wit2 ? wit2.unit : "";
+      persistCurrent(); render();
+    }
+  }
 });
 
 document.addEventListener("click", function(e){
@@ -1652,6 +1764,8 @@ document.addEventListener("click", function(e){
   }
   else if(act === "saveorder"){
     if(!hasPerm("edit")){ toast(L("你的账号没有修改订单的权限","Your account cannot edit orders")); return; }
+    var matErr2 = validateMats(current);
+    if(matErr2){ toast(matErr2); return; }
     confirmMeasWarnings(function(){ persistCurrent(); toast(L("已保存","Saved")); });
   }
   else if(act === "sync"){ doSync(); }
@@ -1871,7 +1985,10 @@ async function buildDocxBlob(o){
     return wCell(wPara(wRun(h, { b:true, sz:26, color:"FFFFFF" })), { w:[2500, 2800, 4200][i], fill:"10304F" });
   }).join("") + "</w:tr>";
   o.mats.forEach(function(m){
-    tr += "<w:tr>" + valueCell(m.kind, 2500) + valueCell(m.code, 2800) + valueCell(m.note, 4200) + "</w:tr>";
+    var wit = whItemForMat(m);
+    var codeTxt = m.source === "own" ? L("客户自带","Customer’s own")
+      : (wit ? wit.name + "（" + wit.code + "）" : (m.warehouse_name || m.code || ""));
+    tr += "<w:tr>" + valueCell(m.kind, 2500) + valueCell(codeTxt, 2800) + valueCell(m.note, 4200) + "</w:tr>";
   });
   if(o.note) tr += "<w:tr>" + labelCell(L("总备注","General Note"), 2500) + wCell(wPara(wRun(o.note)), { w:7000, span:2 }) + "</w:tr>";
   body += wTable(tr, [2500, 2800, 4200]);
@@ -2183,6 +2300,7 @@ function applyPull(resp){
 }
 function doSync(){
   if(syncing) return;
+  fetchWhCatalog();
   if(!getToken()){ redirectToHub(); return; }
   syncing = true; render();
   var uploaded = 0, downloaded = 0, photoBlocked = 0;
@@ -2334,7 +2452,7 @@ function initAuth(){
 /* ============================== init ============================== */
 app.innerHTML = '<p style="text-align:center;color:var(--ink2);padding:48px 0;">' + L("正在加载…","Loading…") + "</p>";
 fab("");
-initAuth().then(function(){ render(); fetchNotifs(); if(getToken() && !syncing) doSync(); });
+initAuth().then(function(){ render(); fetchNotifs(); fetchWhCatalog(); if(getToken() && !syncing) doSync(); });
 </script>
 <!-- ZPTB AI assistant floating widget (v21-ai-quick-collapsed-20261221): how-to help + read-only
      data questions. Self-contained; shows only when logged in with
@@ -2557,7 +2675,7 @@ initAuth().then(function(){ render(); fetchNotifs(); if(getToken() && !syncing) 
      settings page, so no entry on the main page there (marker only). -->
 <script>
 (function(){
-  var ZPTB_PAGE_VERSION = '2026.12.24.12';
+  var ZPTB_PAGE_VERSION = '2026.12.28.1';
   window.ZPTB_PAGE_VERSION = ZPTB_PAGE_VERSION;
   var latest = null, checking = false;
   var css = document.createElement('style');
